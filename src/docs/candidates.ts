@@ -52,9 +52,10 @@ function collect(out: string | null, into: Set<string>): void {
  *
  * `--no-renames` reports a rename as delete + add, so BOTH the old path (whose
  * docs are now orphaned) and the new path are candidates.
+ * Both diffs use repository-root paths even when diff.relative is enabled.
  */
 export function changedFilesFromGit(cwd: string, git: GitRunner = defaultGit(cwd)): string[] | null {
-  const workingTree = git(["diff", "--name-only", "-z", "--no-renames", "HEAD"]);
+  const workingTree = git(["diff", "--name-only", "-z", "--no-renames", "--no-relative", "HEAD"]);
   if (workingTree === null) return null; // not a repo / git missing
   const files = new Set<string>();
   collect(workingTree, files);
@@ -62,7 +63,7 @@ export function changedFilesFromGit(cwd: string, git: GitRunner = defaultGit(cwd
   // but is exactly the case that needs a fresh doc generated.
   collect(git(["ls-files", "--full-name", "-z", "--others", "--exclude-standard"]), files);
   // The last commit too, for the post-commit path where the tree is clean.
-  collect(git(["diff", "--name-only", "-z", "--no-renames", "HEAD~1", "HEAD"]), files);
+  collect(git(["diff", "--name-only", "-z", "--no-renames", "--no-relative", "HEAD~1", "HEAD"]), files);
   return [...files];
 }
 

@@ -13,8 +13,8 @@ function snap(nodes: GraphNode[], links: Array<{ source: string; target: string;
   return { nodes, links } as unknown as GraphSnapshot;
 }
 
-const WORKING_TREE = "diff --name-only -z --no-renames HEAD";
-const LAST_COMMIT = "diff --name-only -z --no-renames HEAD~1 HEAD";
+const WORKING_TREE = "diff --name-only -z --no-renames --no-relative HEAD";
+const LAST_COMMIT = "diff --name-only -z --no-renames --no-relative HEAD~1 HEAD";
 const UNTRACKED = "ls-files --full-name -z --others --exclude-standard";
 
 describe("changedFilesFromGit", () => {
@@ -195,6 +195,28 @@ describe("changedFilesFromGit against real temporary git repositories", () => {
     commit("init");
     write("src/new file.ts", "export const value = 2;\n");
     expect(changedFilesFromGit(join(dir, "src"))).toEqual(["src/new file.ts"]);
+  });
+
+  it("includes repository-wide diff paths from a nested cwd with diff.relative enabled", () => {
+    const { dir, g, write, commit } = makeRepo();
+    write("src/tracked.ts", "export const tracked = 1;\n");
+    write("docs/tracked.md", "# Original\n");
+    commit("init");
+    write("src/committed.ts", "export const committed = 1;\n");
+    write("docs/committed.md", "# Committed\n");
+    commit("second");
+    g(["config", "diff.relative", "true"]);
+    write("src/tracked.ts", "export const tracked = 2;\n");
+    write("docs/tracked.md", "# Updated\n");
+    write("src/untracked.ts", "export const untracked = 1;\n");
+
+    expect(new Set(changedFilesFromGit(join(dir, "src")))).toEqual(new Set([
+      "src/tracked.ts",
+      "docs/tracked.md",
+      "src/committed.ts",
+      "docs/committed.md",
+      "src/untracked.ts",
+    ]));
   });
 
   it("clean repo with a single commit returns [] (not null)", () => {
