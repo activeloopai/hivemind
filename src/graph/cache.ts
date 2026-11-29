@@ -167,6 +167,26 @@ function validateItems(ex: FileExtraction): boolean {
     if (typeof p.message !== "string") return false;
     if (p.location !== undefined && typeof p.location !== "string") return false;
   }
+  if (ex.raw_calls !== undefined) {
+    if (!Array.isArray(ex.raw_calls)) return false;
+    for (const call of ex.raw_calls) {
+      if (call === null || typeof call !== "object") return false;
+      if (typeof call.caller_id !== "string") return false;
+      if (typeof call.callee_name !== "string") return false;
+      if (call.receiver !== undefined && typeof call.receiver !== "string") return false;
+    }
+  }
+  if (ex.import_bindings !== undefined) {
+    if (!Array.isArray(ex.import_bindings)) return false;
+    for (const binding of ex.import_bindings) {
+      if (binding === null || typeof binding !== "object") return false;
+      if (typeof binding.local_name !== "string") return false;
+      if (typeof binding.imported_name !== "string") return false;
+      if (typeof binding.kind !== "string") return false;
+      if (typeof binding.specifier !== "string") return false;
+      if (binding.type_only !== undefined && typeof binding.type_only !== "boolean") return false;
+    }
+  }
   return true;
 }
 
@@ -235,5 +255,16 @@ function rewriteSourceFile(cached: FileExtraction, newPath: string): FileExtract
     })),
     edges: cached.edges.map((e) => ({ ...e, source: swap(e.source), target: swap(e.target) })),
     parse_errors: cached.parse_errors.map((p) => ({ ...p, source_file: newPath })),
+    // Optional Phase 1.5 cross-file inputs. Dropping them on a relocated hit
+    // silently lost every cross-file `calls` edge from the moved file.
+    // caller_id is a node id, so it gets the same swap as nodes/edges.
+    // Binding specifiers are raw (e.g. "./b") and are resolved relative to
+    // the extraction's source_file at snapshot time, so they stay verbatim.
+    ...(cached.raw_calls !== undefined
+      ? { raw_calls: cached.raw_calls.map((rc) => ({ ...rc, caller_id: swap(rc.caller_id) })) }
+      : {}),
+    ...(cached.import_bindings !== undefined
+      ? { import_bindings: cached.import_bindings.map((b) => ({ ...b })) }
+      : {}),
   };
 }
