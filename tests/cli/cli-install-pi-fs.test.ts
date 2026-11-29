@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setFakeHome, clearFakeHome } from "../shared/fake-home.js";
@@ -182,16 +182,19 @@ describe("installPi — re-install / cleanup", () => {
     uninstallPi();
     expect(readFileSync(join(legacy, "SKILL.md"), "utf-8")).toBe("user-authored skill");
     expect(readFileSync(join(legacy, "notes.txt"), "utf-8")).toBe("user notes");
-    expect(process.stderr.write).toHaveBeenCalledWith(expect.stringContaining("remove it manually"));
+    expect(process.stderr.write).toHaveBeenCalledWith(
+      `  pi             preserving legacy skill at ${legacy}: the directory has unverified contents; remove it manually if it is obsolete\n`,
+    );
   });
 
   it("preserves a modified historical skill instead of adopting it", async () => {
     const legacy = join(tmpHome, ".pi", "agent", "skills", "hivemind-memory");
     mkdirSync(legacy, { recursive: true });
-    writeFileSync(join(legacy, "SKILL.md"), `${LEGACY_SKILL_V2}\n# My customization\n`);
+    const customizedSkill = `${LEGACY_SKILL_V2}\n# My customization\n`;
+    writeFileSync(join(legacy, "SKILL.md"), customizedSkill);
     const { installPi } = await importInstaller();
     installPi();
-    expect(readFileSync(join(legacy, "SKILL.md"), "utf-8")).toContain("# My customization");
+    expect(readFileSync(join(legacy, "SKILL.md"), "utf-8")).toBe(customizedSkill);
   });
 
   it("preserves a legacy skill directory containing any extra file", async () => {
@@ -222,7 +225,7 @@ describe("installPi — re-install / cleanup", () => {
     expect(lstatSync(legacy).isSymbolicLink()).toBe(true);
     expect(readFileSync(join(userSkill, "SKILL.md"), "utf-8")).toBe(LEGACY_SKILL_V2);
 
-    rmSync(legacy);
+    unlinkSync(legacy);
     writeFileSync(legacy, LEGACY_SKILL_V2);
     installPi();
     expect(lstatSync(legacy).isFile()).toBe(true);
