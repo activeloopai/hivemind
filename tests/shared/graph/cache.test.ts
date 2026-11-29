@@ -247,6 +247,35 @@ describe("cache — read/write roundtrip", () => {
     expect(got!.nodes).toEqual(ex.nodes);
   });
 
+  it.each([
+    {
+      field: "raw_calls",
+      value: { caller_id: "src/foo.ts:foo:function", callee_name: "greet" },
+    },
+    {
+      field: "raw_calls",
+      value: [{ caller_id: "src/foo.ts:foo:function", callee_name: "greet", receiver: false }],
+    },
+    {
+      field: "import_bindings",
+      value: [{ local_name: "greet", imported_name: "greet", kind: "named", specifier: 42 }],
+    },
+    {
+      field: "import_bindings",
+      value: [{ local_name: "greet", imported_name: "greet", kind: "named", specifier: "./bar", type_only: "false" }],
+    },
+  ])("treats malformed $field as a cache miss before relocation", ({ field, value }) => {
+    const sha = "deadbeef";
+    writeCache(baseDir, sha, makeExtraction("src/foo.ts"));
+    const path = cachePath(baseDir, sha);
+    const entry = JSON.parse(readFileSync(path, "utf-8"));
+    entry.extraction[field] = value;
+    writeFileSync(path, JSON.stringify(entry));
+
+    expect(readCache(baseDir, sha, "src/foo.ts")).toBeNull();
+    expect(readCache(baseDir, sha, "lib/renamed.ts")).toBeNull();
+  });
+
   it("relocated hit preserves raw_calls (caller_id rewritten) and import_bindings verbatim", () => {
     const sha = "deadbeef";
     const ex: FileExtraction = {

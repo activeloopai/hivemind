@@ -167,6 +167,26 @@ function validateItems(ex: FileExtraction): boolean {
     if (typeof p.message !== "string") return false;
     if (p.location !== undefined && typeof p.location !== "string") return false;
   }
+  if (ex.raw_calls !== undefined) {
+    if (!Array.isArray(ex.raw_calls)) return false;
+    for (const call of ex.raw_calls) {
+      if (call === null || typeof call !== "object") return false;
+      if (typeof call.caller_id !== "string") return false;
+      if (typeof call.callee_name !== "string") return false;
+      if (call.receiver !== undefined && typeof call.receiver !== "string") return false;
+    }
+  }
+  if (ex.import_bindings !== undefined) {
+    if (!Array.isArray(ex.import_bindings)) return false;
+    for (const binding of ex.import_bindings) {
+      if (binding === null || typeof binding !== "object") return false;
+      if (typeof binding.local_name !== "string") return false;
+      if (typeof binding.imported_name !== "string") return false;
+      if (typeof binding.kind !== "string") return false;
+      if (typeof binding.specifier !== "string") return false;
+      if (binding.type_only !== undefined && typeof binding.type_only !== "boolean") return false;
+    }
+  }
   return true;
 }
 
