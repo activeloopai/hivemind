@@ -37,7 +37,7 @@
 
 import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { loadCredentials, type Credentials } from "../commands/auth-creds.js";
 import { fetchOrgStats, type OrgStats } from "../notifications/sources/org-stats.js";
@@ -155,7 +155,7 @@ function validSnapshotName(name: string): boolean {
 }
 
 function parseSnapshot(path: string, repoKey: string, expectedCommitSha?: string): DashboardGraphSummary | null {
-  if (!validSnapshotName(path.split("/").pop() ?? "")) return null;
+  if (!validSnapshotName(basename(path))) return null;
   let raw: string;
   try {
     raw = readFileSync(path, "utf-8");
