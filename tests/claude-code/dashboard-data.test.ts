@@ -6,10 +6,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 const { orgStatsMock } = vi.hoisted(() => ({ orgStatsMock: vi.fn() }));
 vi.mock("../../src/notifications/sources/org-stats.js", () => ({
@@ -184,13 +184,52 @@ describe("loadDashboardData", () => {
       writeWorktreeBuild(graphsHome, fixtureRoot, { commit_sha: mainSha, snapshot_sha256: "a".repeat(64) });
       writeWorktreeBuild(graphsHome, sibling, { commit_sha: featureSha, snapshot_sha256: "b".repeat(64) });
 
-      const result = await loadDashboardData({ cwd: fixtureRoot, graphsHome, creds: null });
-      expect(result.graph?.commitSha).toBe(mainSha);
-      expect(result.graph?.nodeCount).toBe(1);
-      expect(result.graph?.snapshotPath).toContain(`${mainSha}.json`);
+      // Make any accidental fallback deterministic even if the two mtimes tie.
+      writeFileSync(join(mainInfo.repoDir, "latest-commit.txt"), featureSha);
+      for (const cwd of [fixtureRoot, relative(process.cwd(), fixtureRoot)]) {
+        const result = await loadDashboardData({ cwd, graphsHome, creds: null });
+        expect(result.graph?.commitSha).toBe(mainSha);
+        expect(result.graph?.nodeCount).toBe(1);
+        expect(result.graph?.snapshotPath).toBe(join(mainInfo.snapshotsDir, `${mainSha}.json`));
+      }
     } finally {
       rmSync(fixtureRoot, { recursive: true, force: true });
     }
+  });
+
+  it.skipIf(process.platform === "win32")("rejects dangling and redirected build pointers before fallback", async () => {
+    const { repoDir, snapshotsDir } = snapshotsDirFor(graphsHome, homeDir);
+    const worktreeDir = join(repoDir, "worktrees", workTreeIdFor(homeDir));
+    const pointer = join(worktreeDir, ".last-build.json");
+    const legacy = join(repoDir, ".last-build.json");
+    mkdirSync(snapshotsDir, { recursive: true });
+    mkdirSync(worktreeDir, { recursive: true });
+    writeFileSync(join(snapshotsDir, "other.json"), JSON.stringify({
+      graph: { commit_sha: "other" }, nodes: [], links: [],
+    }));
+    const load = () => loadDashboardData({ cwd: homeDir, graphsHome, creds: null });
+
+    symlinkSync(join(repoDir, "missing"), pointer);
+    expect((await load()).graph).toBeNull();
+    writeFileSync(legacy, JSON.stringify({ ts: 1, commit_sha: "other", snapshot_sha256: "b".repeat(64) }));
+    expect((await load()).graph).toBeNull();
+    rmSync(pointer);
+    symlinkSync(legacy, pointer);
+    expect((await load()).graph).toBeNull();
+
+    // A genuinely absent worktree pointer still allows migration from the root.
+    rmSync(pointer);
+    expect((await load()).graph?.snapshotPath).toBe(join(snapshotsDir, "other.json"));
+  });
+
+  it("does not scan shared snapshots when the worktree state path cannot be inspected", async () => {
+    const { repoDir, snapshotsDir } = snapshotsDirFor(graphsHome, homeDir);
+    mkdirSync(snapshotsDir, { recursive: true });
+    writeFileSync(join(snapshotsDir, "other.json"), JSON.stringify({ nodes: [], links: [] }));
+    // ENOTDIR is deterministic even for users that can read mode-000 directories.
+    writeFileSync(join(repoDir, "worktrees"), "broken state directory");
+    const result = await loadDashboardData({ cwd: homeDir, graphsHome, creds: null });
+    expect(result.graph).toBeNull();
   });
 
   it("does not select a sibling when this worktree pointer is stale or identity-mismatched", async () => {

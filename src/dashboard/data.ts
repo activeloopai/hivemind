@@ -16,9 +16,9 @@
  *          sessions yet), returns `tokensSource: "none"` so the
  *          renderer shows an empty-state card instead of "0 saved".
  *   2. Graph snapshot
- *        - Reads ~/.hivemind/graphs/<repo-key>/latest-commit.txt and
- *          loads the JSON it points at. Falls back to the newest *.json
- *          under snapshots/ when the pointer is missing or stale.
+ *        - Prefers the worktree's last build, then the root build.
+ *          Only when both are absent does it consult latest-commit.txt
+ *          or scan snapshots/ for the newest usable legacy snapshot.
  *        - Returns null when no snapshot exists for this repo — the
  *          renderer then shows a graph empty-state with a hint to run
  *          `hivemind graph build` (the producer lives on the
@@ -37,7 +37,7 @@
 
 import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 import { loadCredentials, type Credentials } from "../commands/auth-creds.js";
 import { fetchOrgStats, type OrgStats } from "../notifications/sources/org-stats.js";
@@ -252,6 +252,23 @@ function resolveLegacySnapshot(repoDir: string, repoKey: string): DashboardGraph
   return parseSnapshot(snapshotPath, repoKey, pointedCommit);
 }
 
+function resolveDashboardSnapshot(cwd: string, graphsHome: string, repoKey: string): DashboardGraphSummary | null {
+  const repoDir = join(graphsHome, repoKey);
+  // Match readLastBuild's priority, but check before it can follow a symlink
+  // or treat an unreadable worktree pointer as permission to use the root.
+  for (const path of [lastBuildPath(repoDir, workTreeIdFor(cwd)), lastBuildPath(repoDir)]) {
+    try {
+      if (!lstatSync(path).isFile()) return null;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      return null;
+    }
+    const current = loadCurrentSnapshotDetails(cwd, { graphsHome });
+    return current ? snapshotSummary(current.snapshotPath, current.snapshot as SnapshotMin) : null;
+  }
+  return resolveLegacySnapshot(repoDir, repoKey);
+}
+
 async function loadKpis(creds: Credentials | null): Promise<DashboardKpis> {
   const userName = creds?.userName;
   const skillsCreated = countUserGeneratedSkills(userName);
@@ -314,25 +331,10 @@ async function loadKpis(creds: Credentials | null): Promise<DashboardKpis> {
 export async function loadDashboardData(
   opts: LoadDashboardDataOptions = {},
 ): Promise<DashboardData> {
-  const cwd = opts.cwd ?? process.cwd();
+  const cwd = resolve(opts.cwd ?? process.cwd());
   const { key: repoKey, project: repoProject } = deriveProjectKey(cwd);
   const graphsHome = opts.graphsHome ?? graphsRoot();
-  const repoDir = join(graphsHome, repoKey);
-
-  // The graph producer owns a pointer per absolute worktree. Reuse that
-  // resolver first; only old installations with no per-worktree state use the
-  // legacy root pointer/mtime fallback below. A corrupt current pointer never
-  // falls through to a sibling worktree's snapshot.
-  const current = loadCurrentSnapshotDetails(cwd, { graphsHome });
-  const hasCurrentState = [
-    lastBuildPath(repoDir, workTreeIdFor(cwd)),
-    lastBuildPath(repoDir),
-  ].some(existsSync);
-  const graph = current
-    ? snapshotSummary(current.snapshotPath, current.snapshot as SnapshotMin)
-    : hasCurrentState
-      ? null
-    : resolveLegacySnapshot(repoDir, repoKey);
+  const graph = resolveDashboardSnapshot(cwd, graphsHome, repoKey);
   const creds = opts.creds === undefined ? loadCredentials() : opts.creds;
   const kpis = await loadKpis(creds);
 
