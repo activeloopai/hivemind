@@ -68,6 +68,23 @@ export function changedFilesFromGit(cwd: string, git: GitRunner = defaultGit(cwd
 }
 
 /**
+ * Manual builds store source_file and doc IDs relative to the directory used
+ * to build and load the snapshot. Keep Git's repository-wide inventory intact
+ * above, but scope refresh to this graph and use its paths for lookup and generation.
+ */
+export function changedFilesForGraph(graphDir: string, git: GitRunner = defaultGit(graphDir)): string[] | null {
+  const files = changedFilesFromGit(graphDir, git);
+  if (!files?.length) return files;
+  const out = git(["rev-parse", "--show-prefix"]);
+  if (out === null) return null; // Unknown path base: fall back to a full scan.
+  // Git includes the trailing slash. Remove only its output terminator, since
+  // leading whitespace and embedded newlines are legal directory names.
+  const prefix = out.replace(/\r?\n$/, "");
+  if (!prefix) return files;
+  return files.filter((file) => file.startsWith(prefix)).map((file) => file.slice(prefix.length));
+}
+
+/**
  * Expand changed files to the candidate doc set: the changed files + the
  * transitive callers of any symbol they define. Result is a superset of the
  * files whose docs the full scan would flag — never smaller.

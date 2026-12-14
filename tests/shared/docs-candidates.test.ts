@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { changedFilesFromGit, expandToCandidateFiles } from "../../src/docs/candidates.js";
+import { changedFilesForGraph, changedFilesFromGit, expandToCandidateFiles } from "../../src/docs/candidates.js";
 import type { GraphNode, GraphSnapshot } from "../../src/graph/types.js";
 
 function node(id: string, source_file: string): GraphNode {
@@ -57,6 +57,11 @@ describe("changedFilesFromGit", () => {
   it("includes untracked (new, non-ignored) files — the new-file case", () => {
     const git = vi.fn((args: string[]) => (args.join(" ") === UNTRACKED ? "src/tax.ts\0" : ""));
     expect(changedFilesFromGit("/x", git)).toEqual(["src/tax.ts"]);
+  });
+
+  it("falls back to a full scan when the graph directory's Git prefix is unavailable", () => {
+    const git = (args: string[]) => args[0] === "rev-parse" ? null : "src/file.ts\0";
+    expect(changedFilesForGraph("/x/src", git)).toBeNull();
   });
 });
 
@@ -195,6 +200,29 @@ describe("changedFilesFromGit against real temporary git repositories", () => {
     commit("init");
     write("src/new file.ts", "export const value = 2;\n");
     expect(changedFilesFromGit(join(dir, "src"))).toEqual(["src/new file.ts"]);
+  });
+
+  it("refreshes the caller in a graph built from a subdirectory after a rename", () => {
+    const { dir, g, write, commit } = makeRepo();
+    const sub = " packages/shop";
+    write(`${sub}/money.ts`, "export function addTax() { return 1; }\n");
+    write(`${sub}/cart.ts`, "import { addTax } from './money';\nexport const total = addTax();\n");
+    commit("init");
+    // A manual graph build in the subdirectory uses paths relative to it.
+    const graph = snap(
+      [node("tax", "money.ts"), node("total", "cart.ts")],
+      [{ source: "total", target: "tax", relation: "calls" }],
+    );
+    g(["mv", `${sub}/money.ts`, `${sub}/pricing.ts`]);
+    write(`${sub}per/other.ts`, "export const other = true;\n");
+    commit("rename and edit a sibling");
+    write(`${sub}/ new.ts`, "export const extra = true;\n");
+
+    const changed = changedFilesForGraph(join(dir, sub))!;
+    expect(new Set(expandToCandidateFiles(graph, changed))).toEqual(new Set([
+      "money.ts", "pricing.ts", "cart.ts", " new.ts",
+    ]));
+    expect(changedFilesForGraph(dir)).toEqual(changedFilesFromGit(dir));
   });
 
   it("includes repository-wide diff paths from a nested cwd with diff.relative enabled", () => {
