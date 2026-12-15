@@ -208,7 +208,8 @@ describe("cowork queue growth when uploads fail", () => {
       '"content":"third while full"',
     ]);
     expect(queuedRows()).toBe(0);
-  });
+    // Fills a real 256 MB queue file, then re-reads it: slower than the rest.
+  }, 60_000);
 
   it("does not journal anything while the queue is merely full", async () => {
     const path = transcriptPath();
