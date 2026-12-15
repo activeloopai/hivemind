@@ -13,12 +13,16 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
-  buildClaudeStdinInvocation,
   buildStdinPromptInvocation,
   buildTrailingPromptInvocation,
   type ClaudeInvocation,
 } from "../hooks/wiki-worker-spawn.js";
+import { makeAgentJail } from "../hooks/shared/summary-agent.js";
+import { binNeedsShell } from "../utils/resolve-cli-bin.js";
 import { resolveCliBin } from "../utils/resolve-cli-bin.js";
 import { getDocsLlmAgent } from "../user-config.js";
 import { buildRefreshPrompt, type GenerateFn } from "./refresh.js";
@@ -55,6 +59,14 @@ export interface DocLlmSpec {
   build: (bin: string, prompt: string) => ClaudeInvocation;
 }
 
+// Every doc prompt is text in, markdown out, and it embeds stored docs and
+// wiki pages that any org member can write. So no agent gets a tool: injected
+// text in a doc can change at most the doc it rewrites.
+const claudeNoTools = (bin: string, model: string): string[] => [
+  "-p", "--no-session-persistence", "--model", model,
+  "--tools", binNeedsShell(bin) ? '""' : "", "--strict-mcp-config",
+];
+
 // Known agents read the prompt from STDIN (claude: `-p` with piped input;
 // codex: `exec … -`). Doc prompts embed whole source files and can exceed the
 // OS argv limit — E2BIG — so they must never ride the command line.
@@ -69,7 +81,8 @@ function codexSpec(env: NodeJS.ProcessEnv): DocLlmSpec {
   const model = env.HIVEMIND_DOCS_CODEX_MODEL;
   const flags = [
     "exec",
-    "--dangerously-bypass-approvals-and-sandbox",
+    "--skip-git-repo-check",
+    "-s", "read-only",
     ...(model && model.trim() !== "" ? ["-m", model] : []),
     "-c",
     'model_reasoning_effort="low"',
@@ -87,7 +100,7 @@ function codexSpec(env: NodeJS.ProcessEnv): DocLlmSpec {
  * real agent CLI is installed.
  */
 const REGISTRY: Record<string, (env: NodeJS.ProcessEnv) => DocLlmSpec> = {
-  claude: () => ({ label: "claude", bin: "claude", build: (b, p) => buildClaudeStdinInvocation(b, p) }),
+  claude: () => ({ label: "claude", bin: "claude", build: (b, p) => buildStdinPromptInvocation(b, claudeNoTools(b, "haiku"), p) }),
   codex: codexSpec,
   pi: (env) => ({
     label: "pi",
@@ -98,6 +111,7 @@ const REGISTRY: Record<string, (env: NodeJS.ProcessEnv) => DocLlmSpec> = {
     build: (b, p) =>
       buildTrailingPromptInvocation(b, [
         "--print",
+        "--no-tools",
         ...(env.HIVEMIND_PI_PROVIDER ? ["--provider", env.HIVEMIND_PI_PROVIDER] : []),
         ...(env.HIVEMIND_PI_MODEL ? ["--model", env.HIVEMIND_PI_MODEL] : []),
       ], p),
@@ -109,7 +123,8 @@ const REGISTRY: Record<string, (env: NodeJS.ProcessEnv) => DocLlmSpec> = {
       buildTrailingPromptInvocation(b, [
         "--print",
         "--model", env.HIVEMIND_CURSOR_MODEL ?? "auto",
-        "--force",
+        "--mode", "ask",
+        "--trust",
         "--output-format", "text",
       ], p),
   }),
@@ -166,14 +181,14 @@ export function resolvePageLlmSpec(env: NodeJS.ProcessEnv = process.env): DocLlm
   const base = resolveDocLlmSpec(env);
   if (base.label === "claude") {
     const model = env.HIVEMIND_DOCS_PAGE_MODEL ?? "sonnet";
-    const flags = ["-p", "--no-session-persistence", "--model", model, "--permission-mode", "bypassPermissions"];
-    return { label: `claude:${model}`, bin: base.bin, build: (b, p) => buildStdinPromptInvocation(b, flags, p) };
+    return { label: `claude:${model}`, bin: base.bin, build: (b, p) => buildStdinPromptInvocation(b, claudeNoTools(b, model), p) };
   }
   if (base.label === "codex") {
     const model = env.HIVEMIND_DOCS_CODEX_MODEL;
     const flags = [
       "exec",
-      "--dangerously-bypass-approvals-and-sandbox",
+      "--skip-git-repo-check",
+      "-s", "read-only",
       ...(model && model.trim() !== "" ? ["-m", model] : []),
       "-c",
       'model_reasoning_effort="medium"',
@@ -230,13 +245,21 @@ export function resolveDocLlmSpec(env: NodeJS.ProcessEnv = process.env): DocLlmS
 /** Run a prompt through a resolved host-LLM spec, returning unwrapped output. */
 export function runHostPrompt(spec: DocLlmSpec, bin: string, prompt: string, timeoutMs = 120_000): string {
   const inv = spec.build(bin, prompt);
-  const out = execFileSync(inv.file, inv.args, {
-    ...inv.options,
-    encoding: "utf-8",
-    timeout: timeoutMs,
-    env: { ...process.env, HIVEMIND_WIKI_WORKER: "1", HIVEMIND_CAPTURE: "false" },
-  });
-  return unwrapModelOutput((out ?? "").toString());
+  // An empty working dir: no project files to read, and for cursor a project
+  // config that denies every tool.
+  const scratch = mkdtempSync(join(tmpdir(), "hivemind-docs-llm-"));
+  try {
+    const out = execFileSync(inv.file, inv.args, {
+      ...inv.options,
+      cwd: makeAgentJail(scratch),
+      encoding: "utf-8",
+      timeout: timeoutMs,
+      env: { ...process.env, HIVEMIND_WIKI_WORKER: "1", HIVEMIND_CAPTURE: "false" },
+    });
+    return unwrapModelOutput((out ?? "").toString());
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 /** Doc REFRESH generator backed by the resolved host agent (claude/codex/custom). */
