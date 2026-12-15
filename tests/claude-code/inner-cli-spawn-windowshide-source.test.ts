@@ -102,7 +102,7 @@ describe("hook-triggered detached launch windowsHide — source guards", () => {
   const CASES: Array<[string, string, RegExp]> = [
     ["shared skillopt worker", "src/skillify/skillopt-trigger.ts", /spawn\(process\.execPath,\s*\[entry\][^)]*windowsHide:\s*true/],
     ["standalone embedding daemon", "src/embeddings/standalone-embed-client.ts", /_spawn\(process\.execPath,\s*\[daemonEntry\][^)]*windowsHide:\s*true/],
-    ["codex session-start setup", "src/hooks/codex/session-start.ts", /spawn\("node",\s*\[setupScript\][^)]*windowsHide:\s*true/],
+    ["codex session-start setup", "src/hooks/codex/session-start.ts", /spawn\(process\.execPath,\s*\[setupScript\][^)]*windowsHide:\s*true/],
     // autoupdate's spawn target is no longer the bare `cmd`: on Windows the
     // resolved binary is a .cmd, which cannot be spawned without a shell since
     // the CVE-2024-27980 fix, so the file passes shellFile(cmd) under

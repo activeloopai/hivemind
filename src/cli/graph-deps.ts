@@ -4,6 +4,8 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { ensureDir, log, pkgRoot, warn, writeJson } from "./util.js";
 import { SHARED_DIR, SHARED_NODE_MODULES } from "./embeddings.js";
+import { installNativePack } from "./native-packs.js";
+import { isStandaloneBinary } from "../utils/runtime.js";
 
 /**
  * The code-graph feature resolves `tree-sitter` (+ language grammars) at
@@ -138,7 +140,7 @@ export function ensureGraphDeps(deps: GraphDepsDeps = {}): void {
     sharedDir = SHARED_DIR,
     sharedNodeModules = SHARED_NODE_MODULES,
     specs = treeSitterSpecs(),
-    runNpm = defaultRunNpm,
+    runNpm = isStandaloneBinary() ? standaloneRunNpm : defaultRunNpm,
     runHeal = defaultRunHeal,
     logFn = log,
     warnFn = warn,
@@ -355,6 +357,11 @@ function clearAttempt(attemptFile: string): void {
  * --ignore-scripts, which would break onnxruntime-node / sharp (both have real
  * install/postinstall native steps).
  */
+/** The standalone executable has no npm: it unpacks the parsers CI built for its platform and Node. */
+function standaloneRunNpm(_specs: string[], cwd: string): void {
+  installNativePack("graph", cwd);
+}
+
 function defaultRunNpm(specs: string[], cwd: string): void {
   execFileSync("npm", ["install", ...specs, "--omit=dev", "--no-package-lock", "--no-audit", "--no-fund", "--ignore-scripts"], {
     cwd,

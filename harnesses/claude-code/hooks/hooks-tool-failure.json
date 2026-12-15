@@ -6,12 +6,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/recall-on-failure.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/recall-on-failure.js\"",
             "timeout": 3
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/capture.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/capture.js\"",
             "timeout": 15,
             "async": true
           }

@@ -140,7 +140,7 @@ export async function processCodexPreToolUse(
     writeCachedIndexContentFn = writeCachedIndexContent,
     runVfsShellFn = (command: string) => {
       const shellBundle = join(__bundleDir, "shell", "deeplake-shell.js");
-      const proc = spawnSync("node", [shellBundle, "-c", command], {
+      const proc = spawnSync(process.execPath, [shellBundle, "-c", command], {
         encoding: "utf-8",
         timeout: 10_000,
       });

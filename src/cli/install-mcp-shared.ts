@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { HOME, pkgRoot, ensureDir, syncDir, writeVersionStamp, log, reportPruned } from "./util.js";
 import { getVersion } from "./version.js";
+import { scriptRunner } from "../utils/runtime.js";
 
 // Shared installer logic for the hivemind MCP server.
 //
@@ -31,7 +32,7 @@ export function ensureMcpServerInstalled(): void {
 /** Standard MCP server descriptor for stdio transport. */
 export function buildMcpServerEntry(): Record<string, unknown> {
   return {
-    command: "node",
+    command: scriptRunner(),
     args: [MCP_SERVER_PATH],
   };
 }

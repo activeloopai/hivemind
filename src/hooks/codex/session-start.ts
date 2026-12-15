@@ -109,7 +109,7 @@ async function main(): Promise<void> {
   // INSIDE the worker on its `if (!creds?.token) return`.
   {
     const setupScript = join(__bundleDir, "session-start-setup.js");
-    const child = spawn("node", [setupScript], {
+    const child = spawn(process.execPath, [setupScript], {
       detached: true,
       stdio: ["pipe", "ignore", "ignore"],
       // SW_HIDE: libuv applies it alongside detached. No-op on POSIX.

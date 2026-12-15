@@ -39,6 +39,8 @@ import { docsInstallLines, docsHintShown, markDocsHintShown } from "../docs/inst
 import { runUpdate } from "./update.js";
 import { renderCliHelpBlock } from "./skillify-spec.js";
 import { maybeAutoMineLocal } from "../skillify/spawn-mine-local-worker.js";
+import { uninstallStandalone } from "./standalone.js";
+import { isStandaloneBinary } from "../utils/runtime.js";
 
 const AUTH_SUBCOMMANDS = new Set([
   "whoami",
@@ -516,6 +518,8 @@ async function main(): Promise<void> {
     const only = parseOnly(args.slice(1));
     const targets: PlatformId[] = only ?? detectPlatforms().map(p => p.id);
     for (const id of targets) runSingleUninstall(id);
+    // A full uninstall also removes the standalone executable itself.
+    if (!only && isStandaloneBinary()) uninstallStandalone({ log });
     return;
   }
 

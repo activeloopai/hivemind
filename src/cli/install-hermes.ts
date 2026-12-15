@@ -4,6 +4,7 @@ import * as yaml from "js-yaml";
 import { HOME, pkgRoot, ensureDir, syncDir, pruneDir, reportPruned, symlinkForce, isLink, writeVersionStamp, log, warn } from "./util.js";
 import { getVersion } from "./version.js";
 import { ensureMcpServerInstalled, MCP_SERVER_PATH } from "./install-mcp-shared.js";
+import { scriptCommand, scriptRunner } from "../utils/runtime.js";
 
 // Hermes Agent (NousResearch/hermes-agent) integration.
 //
@@ -113,7 +114,7 @@ function isHivemindHook(entry: unknown): boolean {
 
 function buildHookEntry(bundleFile: string, timeout: number, matcher?: string): HermesHookEntry {
   const entry: HermesHookEntry = {
-    command: `node ${join(BUNDLE_DIR, bundleFile)}`,
+    command: scriptCommand(join(BUNDLE_DIR, bundleFile)),
     timeout,
   };
   if (matcher) entry.matcher = matcher;
@@ -241,7 +242,7 @@ export function installHermes(): void {
   const cfg = readConfig();
   if (!cfg.mcp_servers || typeof cfg.mcp_servers !== "object") cfg.mcp_servers = {};
   cfg.mcp_servers[SERVER_KEY] = {
-    command: "node",
+    command: scriptRunner(),
     args: [MCP_SERVER_PATH],
   };
   cfg.hooks = mergeHooks(cfg.hooks);

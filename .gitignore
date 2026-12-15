@@ -35,3 +35,6 @@ mcp/bundle/
 harnesses/pi/bundle/
 evals/
 proofs/lean/.lake/
+
+# Standalone executables and native packs from scripts/sea/ (release assets, never committed).
+dist-bin/

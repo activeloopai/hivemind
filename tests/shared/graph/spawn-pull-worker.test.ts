@@ -38,15 +38,16 @@ describe("spawnGraphPullWorker", () => {
     return { calls, spy };
   }
 
-  it("spawns `nohup node <bundleDir>/graph-pull-worker.js --cwd <cwd>` detached", () => {
+  it("spawns `<process.execPath> <bundleDir>/graph-pull-worker.js --cwd <cwd>` detached", () => {
     const { calls, spy } = fakeSpawn();
     spawnGraphPullWorker("/some/project", "/bundle/dir", { spawn: spy });
 
     expect(calls).toHaveLength(1);
     const { cmd, args, opts } = calls[0]!;
-    expect(cmd).toBe("nohup");
+    // The node (or standalone hivemind executable) running this hook — never a
+    // PATH lookup of `node`, never POSIX-only `nohup`.
+    expect(cmd).toBe(process.execPath);
     expect(args).toEqual([
-      "node",
       join("/bundle/dir", "graph-pull-worker.js"),
       "--cwd",
       "/some/project",
@@ -56,6 +57,7 @@ describe("spawnGraphPullWorker", () => {
     expect(opts).toMatchObject({
       detached: true,
       stdio: ["ignore", "ignore", "ignore"],
+      windowsHide: true,
     });
   });
 
@@ -113,6 +115,6 @@ describe("spawnGraphPullWorker", () => {
     const { calls, spy } = fakeSpawn();
     spawnGraphPullWorker("/cwd", "/bundle/dir/", { spawn: spy });
     // join() normalizes the trailing slash; the worker path is well-formed.
-    expect(calls[0]!.args[1]).toBe(join("/bundle/dir", "graph-pull-worker.js"));
+    expect(calls[0]!.args[0]).toBe(join("/bundle/dir", "graph-pull-worker.js"));
   });
 });

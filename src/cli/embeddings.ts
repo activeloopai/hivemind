@@ -6,6 +6,8 @@ import { HOME, ensureDir, log, pkgRoot, symlinkForce, warn, writeJson } from "./
 import { ownedByCurrentUser, pidPathFor, socketPathFor } from "../embeddings/protocol.js";
 import { getEmbeddingsEnabled, setEmbeddingsEnabled } from "../user-config.js";
 import { ensureGraphDeps } from "./graph-deps.js";
+import { hasNativePack, installNativePack } from "./native-packs.js";
+import { isStandaloneBinary } from "../utils/runtime.js";
 
 /**
  * Shared-deps location for the embedding daemon's runtime dependencies.
@@ -120,10 +122,18 @@ function ensureSharedDeps(): void {
       private: true,
       dependencies: { ...(existing.dependencies ?? {}), [TRANSFORMERS_PKG]: TRANSFORMERS_RANGE },
     });
-    execFileSync("npm", ["install", "--omit=dev", "--no-package-lock", "--no-audit", "--no-fund"], {
-      cwd: SHARED_DIR,
-      stdio: "inherit",
-    });
+    if (isStandaloneBinary()) {
+      // No npm in the standalone executable: unpack the tree CI built for this platform and Node.
+      if (!hasNativePack("embed")) {
+        throw new Error("local embeddings are not available for this platform in the standalone hivemind executable");
+      }
+      installNativePack("embed", SHARED_DIR);
+    } else {
+      execFileSync("npm", ["install", "--omit=dev", "--no-package-lock", "--no-audit", "--no-fund"], {
+        cwd: SHARED_DIR,
+        stdio: "inherit",
+      });
+    }
   } else {
     log(`  Embeddings     shared deps already present at ${SHARED_DIR}`);
   }
@@ -300,7 +310,7 @@ export function killEmbedDaemon(socketDir?: string): void {
 export function _isDaemonAliveOnSocket(sockPath: string, timeoutMs: number = 200): boolean {
   if (!existsSync(sockPath)) return false;
   try {
-    const child = spawnSync("node", [
+    const child = spawnSync(process.execPath, [
       "-e",
       `const n=require("node:net");` +
       `const s=n.connect(${JSON.stringify(sockPath)});` +

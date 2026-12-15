@@ -29,6 +29,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOCAL_MANIFEST_PATH, LOCAL_MINE_LOCK_PATH } from "./local-manifest.js";
 import { isInsideCwd, windowsWhere } from "../utils/resolve-cli-bin.js";
+import { isStandaloneBinary } from "../utils/runtime.js";
 
 const HOME = homedir();
 const HIVEMIND_DIR = join(HOME, ".claude", "hivemind");
@@ -76,6 +77,8 @@ function findBundledCliPath(): string | null {
 }
 
 export function findHivemindLauncher(): HivemindLauncher | null {
+  // The standalone executable is the CLI itself: no PATH lookup, no node.
+  if (isStandaloneBinary()) return { kind: "bin", path: process.execPath };
   const bundled = findBundledCliPath();
   if (bundled) return { kind: "node-script", path: bundled };
   try {
