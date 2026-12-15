@@ -153,7 +153,7 @@ async function main(): Promise<void> {
     // `count(*)` reads no fat column, so `total` is cheap and lets the offset
     // math (`newRowsFromWindow`) and the stamped offset stay correct.
     const dbFetch = async (): Promise<{ rows: Record<string, unknown>[]; total: number }> => {
-      const like = esc(`/sessions/%${cfg.sessionId}%`);
+      const like = esc(`/sessions/${cfg.userName}/%${cfg.sessionId}%`);
       const cnt = await query(`SELECT count(*) AS n FROM "${cfg.sessionsTable}" WHERE path LIKE '${like}'`);
       const total = Number(cnt[0]?.["n"] ?? 0);
       if (total === 0) return { rows: [], total: 0 };
@@ -227,7 +227,7 @@ async function main(): Promise<void> {
     } else {
       const pathRows = await query(
         `SELECT DISTINCT path FROM "${cfg.sessionsTable}" ` +
-        `WHERE path LIKE '${esc(`/sessions/%${cfg.sessionId}%`)}' LIMIT 1`
+        `WHERE path LIKE '${esc(`/sessions/${cfg.userName}/%${cfg.sessionId}%`)}' LIMIT 1`
       );
       jsonlServerPath = pathRows.length > 0
         ? pathRows[0].path as string

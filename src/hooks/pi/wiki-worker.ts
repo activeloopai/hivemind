@@ -127,7 +127,7 @@ async function main(): Promise<void> {
     // only the newest un-summarized rows are consumed. `count(*)` reads no fat
     // column, so `total` is cheap and keeps the offset math + stamped offset right.
     wlog("fetching session events");
-    const likePat = esc(`/sessions/%${cfg.sessionId}%`);
+    const likePat = esc(`/sessions/${cfg.userName}/%${cfg.sessionId}%`);
     const cntRows = await query(`SELECT count(*) AS n FROM "${cfg.sessionsTable}" WHERE path LIKE E'${likePat}'`);
     const total = Number(cntRows[0]?.["n"] ?? 0);
     if (total === 0) {
@@ -144,7 +144,7 @@ async function main(): Promise<void> {
 
     const pathRows = await query(
       `SELECT DISTINCT path FROM "${cfg.sessionsTable}" ` +
-      `WHERE path LIKE '${esc(`/sessions/%${cfg.sessionId}%`)}' LIMIT 1`
+      `WHERE path LIKE '${esc(`/sessions/${cfg.userName}/%${cfg.sessionId}%`)}' LIMIT 1`
     );
     const jsonlServerPath = pathRows.length > 0
       ? pathRows[0].path as string

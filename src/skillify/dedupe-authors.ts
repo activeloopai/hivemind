@@ -274,7 +274,7 @@ export function pickMergeAgent(): Agent {
 
 export function agentMerge(agent: Agent): MergeFn {
   return async (input) => {
-    const gate = runGate({ agent, prompt: buildMergePrompt(input) });
+    const gate = runGate({ agent, prompt: buildMergePrompt(input), noTools: true });
     if (gate.errored && !gate.stdout) throw new Error(gate.errorMessage ?? `${agent} CLI failed`);
     return parseMergeVerdict(gate.stdout);
   };

@@ -226,3 +226,22 @@ describe("runGate dispatch", () => {
     }
   });
 });
+
+describe("buildArgs — noTools (prompt holds text that teammates wrote)", () => {
+  it("claude: empty tool list and no user MCP, never bypassPermissions", () => {
+    const args = buildArgs("claude_code", "P", { agent: "claude_code", prompt: "P", noTools: true, grants: { allowedTools: ["Write"] } });
+    const i = args.indexOf("--tools");
+    expect(args[i + 1]).toBe("");
+    expect(args).toContain("--strict-mcp-config");
+    expect(args.join(" ")).not.toMatch(/bypassPermissions|allowedTools/);
+  });
+
+  it("codex: read-only sandbox, never the bypass flag", () => {
+    const args = buildArgs("codex", "P", { agent: "codex", prompt: "P", noTools: true });
+    expect(args).toEqual(["exec", "--skip-git-repo-check", "-s", "read-only", "P"]);
+  });
+
+  it("without noTools the argv is unchanged", () => {
+    expect(buildArgs("codex", "P", { agent: "codex", prompt: "P" })).toEqual(["exec", "--dangerously-bypass-approvals-and-sandbox", "P"]);
+  });
+});
