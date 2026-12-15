@@ -123,7 +123,7 @@ describe("hermes wiki-worker — behavior", () => {
     expect(releaseLockMock).toHaveBeenCalledWith("sid-hermes");
   });
 
-  it("runs hermes -z <prompt> --provider --yolo and uploads agent=hermes", async () => {
+  it("runs hermes -z <prompt> with only the todo toolset and uploads its reply as agent=hermes", async () => {
     fetchMock.mockImplementation(async (_u: string, init: any) => {
       const sql = JSON.parse(init.body).query as string;
       if (sql.startsWith("SELECT count(*) AS n")) {
@@ -138,15 +138,15 @@ describe("hermes wiki-worker — behavior", () => {
       if (sql.startsWith("SELECT summary FROM")) return jsonResp({ columns: ["summary"], rows: [] });
       throw new Error(`unexpected query: ${sql}`);
     });
-    execFileSyncMock.mockImplementation((bin: string, args: string[]) => {
+    execFileSyncMock.mockImplementation((bin: string, args: string[], opts?: any) => {
       expect(bin).toBe("/fake/hermes");
       expect(args[0]).toBe("-z");
-      expect(args).toContain("--yolo");
+      expect(args).not.toContain("--yolo");
+      // -z auto-approves every loaded tool, so only `todo` may load.
+      expect(args.slice(args.indexOf("-t"), args.indexOf("-t") + 2)).toEqual(["-t", "todo"]);
       // Prompt is the value immediately after -z.
-      const prompt = args[1];
-      const summaryPath = prompt.match(/SUMMARY=(\S+)/)![1];
-      writeFileSync(summaryPath, "# Session sid-hermes\n\n## What Happened\ndone.\n");
-      return Buffer.from("");
+      expect(args[1]).toContain("hi hermes");
+      return Buffer.from("# Session sid-hermes\n\n## What Happened\ndone.\n");
     });
     await runWorker();
 
@@ -223,7 +223,7 @@ describe("hermes wiki-worker — behavior", () => {
       if (sql.startsWith("SELECT summary FROM")) return jsonResp({ columns: ["summary"], rows: [] });
       return jsonResp({ columns: [], rows: [] });
     });
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
       writeFileSync(args[1].match(/SUMMARY=(\S+)/)![1], "# s\n\n## What Happened\nok\n");
       return Buffer.from("");
     });
@@ -254,7 +254,7 @@ describe("hermes wiki-worker — behavior", () => {
       if (sql.startsWith("SELECT summary FROM")) return jsonResp({ columns: ["summary"], rows: [] });
       throw new Error(`unexpected query: ${sql}`);
     });
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
       writeFileSync(args[1].match(/SUMMARY=(\S+)/)![1], "# s\n\n## What Happened\nok\n");
       return Buffer.from("");
     });
@@ -297,7 +297,7 @@ describe("hermes wiki-worker — bounded-fetch edges + error paths (coverage)", 
     });
   }
   const writesSummary = () =>
-    execFileSyncMock.mockImplementation((_b: string, a: string[]) => {
+    execFileSyncMock.mockImplementation((_b: string, a: string[], o?: any) => {
       writeFileSync(a[1].match(/SUMMARY=(\S+)/)![1], "# S\n\n## What Happened\ndone\n");
       return Buffer.from("");
     });
@@ -398,7 +398,7 @@ describe("hermes wiki-worker — more edges (coverage)", () => {
     });
   }
   const writesSummary = () =>
-    execFileSyncMock.mockImplementation((_b: string, a: string[]) => {
+    execFileSyncMock.mockImplementation((_b: string, a: string[], o?: any) => {
       writeFileSync(a[1].match(/SUMMARY=(\S+)/)![1], "# S\n\n## What Happened\ndone\n");
       return Buffer.from("");
     });
@@ -424,7 +424,7 @@ describe("hermes wiki-worker — more edges (coverage)", () => {
 
   it("skips the upload when the exec throws AFTER a partial summary write", async () => {
     setupFetch(2, [["{}", "t"], ["{}", "t"]]);
-    execFileSyncMock.mockImplementation((_b: string, a: string[]) => {
+    execFileSyncMock.mockImplementation((_b: string, a: string[], o?: any) => {
       writeFileSync(a[1].match(/SUMMARY=(\S+)/)![1], "partial junk");
       throw new Error("crashed mid-write");
     });
@@ -455,7 +455,7 @@ describe("hermes wiki-worker — query retry (coverage)", () => {
       if (sql.startsWith("SELECT DISTINCT path")) return jsonResp({ columns: ["path"], rows: [["/x.jsonl"]] });
       return jsonResp({ columns: ["summary"], rows: [] });
     });
-    execFileSyncMock.mockImplementation((_b: string, a: string[]) => {
+    execFileSyncMock.mockImplementation((_b: string, a: string[], o?: any) => {
       writeFileSync(a[1].match(/SUMMARY=(\S+)/)![1], "# S\n\n## What Happened\nok\n");
       return Buffer.from("");
     });

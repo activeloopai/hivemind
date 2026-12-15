@@ -9,7 +9,7 @@
 
 import { readFileSync, writeFileSync, existsSync, statSync, utimesSync, appendFileSync, mkdirSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { buildTrailingPromptInvocation } from "../wiki-worker-spawn.js";
+import { cleanSummaryReply, placeSummaryReply, readTextOrNull, inlineBudget, inlineSummaryPrompt, makeAgentJail, noToolSummaryInvocation, trustedSessionPath } from "../shared/summary-agent.js";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { finalizeSummary, releaseLock, readState } from "../summary-state.js";
@@ -161,9 +161,7 @@ async function main(): Promise<void> {
       `SELECT DISTINCT path FROM "${cfg.sessionsTable}" ` +
       `WHERE path LIKE '${esc(`/sessions/${cfg.userName}/%${cfg.sessionId}%`)}' LIMIT 1`
     );
-    const jsonlServerPath = pathRows.length > 0
-      ? pathRows[0].path as string
-      : `/sessions/unknown/${cfg.sessionId}.jsonl`;
+    const jsonlServerPath = trustedSessionPath(pathRows[0]?.path, cfg.userName, `/sessions/unknown/${cfg.sessionId}.jsonl`);
 
     // 2. Determine how many rows were already summarized (resumed session).
     // The sidecar count is authoritative: finalizeSummary writes it after every
@@ -227,7 +225,7 @@ async function main(): Promise<void> {
     wlog(`found ${jsonlLines} events (${kept.length} new since offset ${prevOffset}) at ${jsonlServerPath}`);
 
     // 3. Build prompt and run codex exec
-    const prompt = cfg.promptTemplate
+    const filledPrompt = cfg.promptTemplate
       .replace(/__JSONL__/g, tmpJsonl)
       .replace(/__SUMMARY__/g, tmpSummary)
       .replace(/__SESSION_ID__/g, cfg.sessionId)
@@ -235,26 +233,29 @@ async function main(): Promise<void> {
       .replace(/__PREV_OFFSET__/g, String(prevOffset))
       .replace(/__JSONL_LINES__/g, String(jsonlLines))
       .replace(/__JSONL_SERVER_PATH__/g, jsonlServerPath);
+    const existingForPrompt = prevOffset > 0 ? readTextOrNull(tmpSummary) : null;
+    const { prompt, dropped: inlineDropped } = inlineSummaryPrompt(filledPrompt, kept, existingForPrompt, inlineBudget("codex"));
+    if (inlineDropped > 0) wlog(`prompt budget: summarizing newest ${kept.length - inlineDropped} rows, skipping ${inlineDropped} older rows`);
 
     wlog("running codex exec");
     let execSucceeded = false;
     const summaryBeforeExec = existsSync(tmpSummary) ? readFileSync(tmpSummary, "utf-8") : null;
     const summaryBaseline = markSummaryUnwritten(tmpSummary, { existsSync, utimesSync, statSync });
     try {
-      const inv = buildTrailingPromptInvocation(cfg.codexBin, [
-        "exec",
-        "--dangerously-bypass-approvals-and-sandbox",
-      ], prompt);
+      // No tools: the transcript and summary are inline (see summary-agent.ts).
+      // Read-only sandbox, and the reply goes to a file codex writes itself.
+      const replyFile = join(tmpDir, "reply.md");
+      const inv = noToolSummaryInvocation("codex", cfg.codexBin, { outFile: replyFile }, prompt);
       execFileSync(inv.file, inv.args, {
         ...inv.options,
+        cwd: makeAgentJail(tmpDir),
         timeout: 120_000,
-        // codex exec streams its reasoning to stdout, which execFileSync
-        // buffers. The Node default (1 MB) overflows to ENOBUFS on a verbose
-        // run, killing the summary. The summary is written to a file, not read
-        // from stdout, so we only need headroom to drain it.
+        // codex exec streams its reasoning to stdout; drain it with headroom.
         maxBuffer: 64 * 1024 * 1024,
         env: { ...process.env, HIVEMIND_WIKI_WORKER: "1", HIVEMIND_CAPTURE: "false" },
       });
+      const reply = cleanSummaryReply(readTextOrNull(replyFile) ?? "");
+      if (reply) placeSummaryReply(tmpSummary, reply);
       execSucceeded = true;
       wlog("codex exec exited (code 0)");
     } catch (e: any) {

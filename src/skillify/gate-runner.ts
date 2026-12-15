@@ -76,7 +76,8 @@ export interface GateRunOptions {
    */
   grants?: ClaudeGrants;
   /**
-   * Run with no tools: claude `--tools ""`, codex `-s read-only`. The answer
+   * Run with no tools: claude `--tools ""`, codex `-s read-only`, cursor ask
+   * mode, hermes `-t todo`, pi `--no-tools`. The answer
    * comes back on stdout only. Set it whenever the prompt holds text that
    * someone else wrote (pulled skills, teammates' skill bodies): with tools,
    * injected text in that prompt could run commands on this machine.
@@ -184,7 +185,7 @@ export function buildArgs(agent: Agent, prompt: string, opts: GateRunOptions): s
       return [
         "--print",
         "--model", opts.cursorModel ?? process.env.HIVEMIND_CURSOR_MODEL ?? "auto",
-        "--force",
+        ...(opts.noTools ? ["--mode", "ask", "--trust"] : ["--force"]),
         "--output-format", "text",
         prompt,
       ];
@@ -193,12 +194,15 @@ export function buildArgs(agent: Agent, prompt: string, opts: GateRunOptions): s
         "-z", prompt,
         "--provider", opts.hermesProvider ?? process.env.HIVEMIND_HERMES_PROVIDER ?? "openrouter",
         "-m", opts.hermesModel ?? process.env.HIVEMIND_HERMES_MODEL ?? "anthropic/claude-haiku-4-5",
-        "--yolo",
+        // hermes -z auto-approves every tool it loads; `-t todo` loads only an
+        // in-memory planning tool.
+        ...(opts.noTools ? ["-t", "todo"] : ["--yolo"]),
         "--ignore-user-config",
       ];
     case "pi":
       return [
         "--print",
+        ...(opts.noTools ? ["--no-tools"] : []),
         "--provider", opts.piProvider ?? process.env.HIVEMIND_PI_PROVIDER ?? "google",
         "--model", opts.piModel ?? process.env.HIVEMIND_PI_MODEL ?? "gemini-2.5-flash",
         prompt,

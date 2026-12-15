@@ -72,7 +72,8 @@ const DISPATCH: Record<Agent, AgentDispatch> = {
       "-z", fold(system, user),
       "--provider", provider ?? "openrouter",
       "-m", model ?? "anthropic/claude-haiku-4-5",
-      "--yolo", "--ignore-user-config",
+      // -z auto-approves every loaded tool; `-t todo` loads only an in-memory planner.
+      "-t", "todo", "--ignore-user-config",
     ],
     parse: (out) => out,
     model: () => undefined, // falls back to the buildArgs default
@@ -80,7 +81,7 @@ const DISPATCH: Record<Agent, AgentDispatch> = {
   },
   cursor: {
     buildArgs: (model, _p, system, user) => [
-      "--print", "--model", model ?? "auto", "--force", "--output-format", "text", fold(system, user),
+      "--print", "--model", model ?? "auto", "--mode", "ask", "--trust", "--output-format", "text", fold(system, user),
     ],
     parse: (out) => out,
     model: () => undefined,
@@ -92,7 +93,7 @@ const DISPATCH: Record<Agent, AgentDispatch> = {
     // `us.anthropic.claude-haiku-4-5-20251001-v1:0`. With a wrong default pi exits
     // non-zero ("No API key found") → surfaced loudly via the exit-code guard, not silent.
     buildArgs: (model, provider, system, user) => [
-      "--print", "--provider", provider ?? "google", "--model", model ?? "gemini-2.5-flash", fold(system, user),
+      "--print", "--no-tools", "--provider", provider ?? "google", "--model", model ?? "gemini-2.5-flash", fold(system, user),
     ],
     parse: (out) => out,
     model: () => undefined,

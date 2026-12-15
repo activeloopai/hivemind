@@ -9,7 +9,7 @@
 
 import { readFileSync, writeFileSync, existsSync, statSync, utimesSync, appendFileSync, mkdirSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { buildClaudeInvocation } from "./wiki-worker-spawn.js";
+import { cleanSummaryReply, placeSummaryReply, readTextOrNull, inlineBudget, inlineSummaryPrompt, makeAgentJail, noToolSummaryInvocation, trustedSessionPath } from "./shared/summary-agent.js";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { utcTimestamp, log as _log } from "../utils/debug.js";
@@ -229,9 +229,10 @@ async function main(): Promise<void> {
         `SELECT DISTINCT path FROM "${cfg.sessionsTable}" ` +
         `WHERE path LIKE '${esc(`/sessions/${cfg.userName}/%${cfg.sessionId}%`)}' LIMIT 1`
       );
-      jsonlServerPath = pathRows.length > 0
-        ? pathRows[0].path as string
-        : `/sessions/unknown/${cfg.sessionId}.jsonl`;
+      jsonlServerPath = trustedSessionPath(
+        pathRows[0]?.path, cfg.userName,
+        buildSessionPath({ userName: cfg.userName, orgName: cfg.orgName, workspaceId: cfg.workspaceId }, cfg.sessionId),
+      );
     }
 
     // 2. Determine how many rows were already summarized (resumed session).
@@ -312,7 +313,7 @@ async function main(): Promise<void> {
     wlog(`found ${jsonlLines} events (${kept.length} new since offset ${prevOffset}) at ${jsonlServerPath}`);
 
     // 3. Build prompt and run claude -p
-    const prompt = cfg.promptTemplate
+    const filledPrompt = cfg.promptTemplate
       .replace(/__JSONL__/g, tmpJsonl)
       .replace(/__SUMMARY__/g, tmpSummary)
       .replace(/__SESSION_ID__/g, cfg.sessionId)
@@ -320,30 +321,26 @@ async function main(): Promise<void> {
       .replace(/__PREV_OFFSET__/g, String(prevOffset))
       .replace(/__JSONL_LINES__/g, String(jsonlLines))
       .replace(/__JSONL_SERVER_PATH__/g, jsonlServerPath);
+    const existingForPrompt = prevOffset > 0 ? readTextOrNull(tmpSummary) : null;
+    const { prompt, dropped: inlineDropped } = inlineSummaryPrompt(filledPrompt, kept, existingForPrompt, inlineBudget("claude"));
+    if (inlineDropped > 0) wlog(`prompt budget: summarizing newest ${kept.length - inlineDropped} rows, skipping ${inlineDropped} older rows`);
 
     wlog("running claude -p");
     let execSucceeded = false;
     const summaryBeforeExec = existsSync(tmpSummary) ? readFileSync(tmpSummary, "utf-8") : null;
     const summaryBaseline = markSummaryUnwritten(tmpSummary, { existsSync, utimesSync, statSync });
     try {
-      // tmpDir holds both the session JSONL to read and the summary to write,
-      // and lives outside the session cwd — grant it explicitly rather than
-      // relying on bypassPermissions, which an enterprise policy can disable
-      // (see ClaudeGrants in wiki-worker-spawn.ts).
-      const inv = buildClaudeInvocation(cfg.claudeBin, prompt, {
-        addDirs: [tmpDir],
-        allowedTools: ["Read", "Write"],
-      });
-      execFileSync(inv.file, inv.args, {
+      // No tools: the transcript and summary are inline (see summary-agent.ts).
+      const inv = noToolSummaryInvocation("claude", cfg.claudeBin, {}, prompt);
+      const out = execFileSync(inv.file, inv.args, {
         ...inv.options,
+        cwd: makeAgentJail(tmpDir),
         timeout: 120_000,
-        // claude -p streams to stdout, which execFileSync buffers. The Node
-        // default (1 MB) overflows to ENOBUFS on a verbose run, killing the
-        // summary. The summary is written to a file, not read from stdout, so
-        // we only need headroom to drain it.
         maxBuffer: 64 * 1024 * 1024,
         env: { ...process.env, HIVEMIND_WIKI_WORKER: "1", HIVEMIND_CAPTURE: "false" },
       });
+      const reply = cleanSummaryReply(String(out ?? ""));
+      if (reply) placeSummaryReply(tmpSummary, reply);
       execSucceeded = true;
       wlog("claude -p exited (code 0)");
     } catch (e: any) {
