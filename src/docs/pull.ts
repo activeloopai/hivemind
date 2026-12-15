@@ -43,13 +43,19 @@ export interface PullManifest {
  * `.wiki.hivemind.md` suffix: a root-level file can produce a wiki key equal
  * to its own path (`wiki/main.ts` vs file doc `main.ts`), and a shared
  * suffix would let one overwrite the other. Returns null for doc_ids that
- * would escape the repo (absolute, `..` segments) — those are never written.
+ * would escape the repo (absolute, `..` segments) or land in a dot folder
+ * (`.claude/`, `.git/`, …) — those are never written.
  */
 export function localDocPath(docId: string): string | null {
   const isWiki = docId.startsWith(WIKI_DOC_PREFIX);
   const rel = isWiki ? docId.slice(WIKI_DOC_PREFIX.length) : docId;
-  if (rel === "" || rel.startsWith("/") || /^[a-zA-Z]:/.test(rel)) return null;
-  if (rel.split("/").some((seg) => seg === ".." || seg === "")) return null;
+  // `\` is a separator on Windows (`x\..\.claude\rules\evil` resolves into
+  // .claude/rules), `:` names a drive or an NTFS stream, NUL ends a path.
+  if (rel === "" || rel.startsWith("/") || /[\\:\0]/.test(rel)) return null;
+  // A dot segment is never a doc folder: `.claude/rules/*.md`, `.claude/agents/`,
+  // `.cursor/`, `.github/`, `.git/` hold files an agent or git loads and runs by
+  // itself, and doc ids come from rows any org member can write.
+  if (rel.split("/").some((seg) => seg === "" || seg.startsWith("."))) return null;
   return isWiki ? `${rel}.wiki.hivemind.md` : `${rel}.hivemind.md`;
 }
 
