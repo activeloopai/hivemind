@@ -53,7 +53,7 @@ describe("maybeRefreshRecallCache", () => {
   it("spawns the sync worker from the bundle dir with the session cwd when due", () => {
     const spawn = vi.fn();
     expect(maybeRefreshRecallCache(key, "/repo", "/bundle", spawn)).toBe(true);
-    expect(spawn).toHaveBeenCalledWith("/bundle/recall-sync-worker.js", ["/repo"]);
+    expect(spawn).toHaveBeenCalledWith(join("/bundle", "recall-sync-worker.js"), ["/repo"]);
   });
   it("does nothing when not due, and swallows spawn errors", () => {
     touch("store.json", 1 * MIN);

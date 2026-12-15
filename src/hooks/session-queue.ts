@@ -204,7 +204,7 @@ export function appendQueuedSessionRows(
       // meantime and truncating would destroy its rows. Leave it alone then —
       // readQueuedRows skips the malformed tail instead of wedging the drain.
       try {
-        if (fstatSync(fd).size <= startedAt + payload.length) ftruncateSync(fd, startedAt);
+        rollBackAppend(fd, queuePath, startedAt, startedAt + payload.length);
       } catch {
         /* rollback failed — the malformed line is skipped at read time */
       }
@@ -215,6 +215,28 @@ export function appendQueuedSessionRows(
     closeSync(fd);
   }
   return { queuePath, appended: true };
+}
+
+/**
+ * Truncate the queue file back to `startedAt`, unless it has grown past
+ * `maxEnd` (another writer appended). On Windows an "a+" descriptor is opened
+ * with append-only access, which cannot move the end of the file (EPERM), so
+ * the truncation falls back to a second, read-write descriptor.
+ */
+function rollBackAppend(fd: number, queuePath: string, startedAt: number, maxEnd: number): void {
+  if (fstatSync(fd).size > maxEnd) return;
+  try {
+    ftruncateSync(fd, startedAt);
+    return;
+  } catch {
+    /* append-only descriptor (Windows): retry on a read-write one */
+  }
+  const rw = openSync(queuePath, "r+");
+  try {
+    if (fstatSync(rw).size <= maxEnd) ftruncateSync(rw, startedAt);
+  } finally {
+    closeSync(rw);
+  }
 }
 
 /**
