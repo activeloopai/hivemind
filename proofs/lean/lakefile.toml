@@ -1,0 +1,9 @@
+name = "hivemind-proofs"
+defaultTargets = ["Hivemind", "conform"]
+
+[[lean_lib]]
+name = "Hivemind"
+
+[[lean_exe]]
+name = "conform"
+root = "Conform"

@@ -1,0 +1,200 @@
+[
+  {
+    "name": "shell: escape a quote as \\' inside single quotes",
+    "ts": {
+      "file": "src/hooks/shared/safe-echo.ts",
+      "from": "body.replace(/'/g, `'\\\\''`)",
+      "to": "body.replace(/'/g, `\\\\'`)"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/Shell.lean",
+      "from": "then 39 :: 92 :: 39 :: 39 :: escQ cs",
+      "to": "then 92 :: 39 :: escQ cs"
+    }
+  },
+  {
+    "name": "shell: do not reopen the quote after an escaped quote",
+    "ts": {
+      "file": "src/hooks/shared/safe-echo.ts",
+      "from": "body.replace(/'/g, `'\\\\''`)",
+      "to": "body.replace(/'/g, `'\\\\'`)"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/Shell.lean",
+      "from": "then 39 :: 92 :: 39 :: 39 :: escQ cs",
+      "to": "then 39 :: 92 :: 39 :: escQ cs"
+    }
+  },
+  {
+    "name": "shell: replace only the first quote",
+    "ts": {
+      "file": "src/hooks/shared/safe-echo.ts",
+      "from": "body.replace(/'/g,",
+      "to": "body.replace(/'/,"
+    }
+  },
+  {
+    "name": "shell: double quotes instead of single quotes",
+    "ts": {
+      "file": "src/hooks/shared/safe-echo.ts",
+      "from": "return `printf '%s\\\\n' '${escaped}'`;",
+      "to": "return `printf '%s\\\\n' \"${escaped}\"`;"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/Shell.lean",
+      "from": "s \"printf '%s\\\\n' '\" ++ escQ body ++ s \"'\"",
+      "to": "s \"printf '%s\\\\n' \\\"\" ++ escQ body ++ s \"\\\"\""
+    }
+  },
+  {
+    "name": "sql: no backslash doubling",
+    "ts": {
+      "file": "src/utils/sql.ts",
+      "from": "    .replace(/\\\\/g, \"\\\\\\\\\")\n    .replace(/'/g, \"''\")\n    .replace(/\\0/g, \"\")",
+      "to": "    .replace(/'/g, \"''\")\n    .replace(/\\0/g, \"\")"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/Sql.lean",
+      "from": "(x.flatMap fun c => if c = 92 then [92, 92] else [c]).flatMap",
+      "to": "(x.flatMap fun c => [c]).flatMap"
+    }
+  },
+  {
+    "name": "sql: escape a quote as \\'",
+    "ts": {
+      "file": "src/utils/sql.ts",
+      "from": ".replace(/'/g, \"''\")\n    .replace(/\\0/g",
+      "to": ".replace(/'/g, \"\\\\'\")\n    .replace(/\\0/g"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/Sql.lean",
+      "from": "fun c => if c = 39 then [39, 39] else [c]).filter",
+      "to": "fun c => if c = 39 then [92, 39] else [c]).filter"
+    }
+  },
+  {
+    "name": "sql: quotes escaped before backslashes",
+    "ts": {
+      "file": "src/utils/sql.ts",
+      "from": "    .replace(/\\\\/g, \"\\\\\\\\\")\n    .replace(/'/g, \"''\")\n",
+      "to": "    .replace(/'/g, \"\\\\'\")\n    .replace(/\\\\/g, \"\\\\\\\\\")\n"
+    }
+  },
+  {
+    "name": "sqlLike: underscore stays a wildcard",
+    "ts": {
+      "file": "src/utils/sql.ts",
+      "from": "    .replace(/_/g, \"\\\\_\");",
+      "to": "    ;"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/Sql.lean",
+      "from": "fun c => if c = 95 then [92, 95] else [c]",
+      "to": "fun c => [c]"
+    }
+  },
+  {
+    "name": "sqlIdent: a digit may start a name, any character after",
+    "ts": {
+      "file": "src/utils/sql.ts",
+      "from": "/^[a-zA-Z_][a-zA-Z0-9_]*$/",
+      "to": "/^[a-zA-Z0-9_\"]+$/"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/Sql.lean",
+      "from": "def identChar (c : Nat) : Bool := (65 ≤ c && c ≤ 90)",
+      "to": "def identChar (c : Nat) : Bool := c == 34 || (65 ≤ c && c ≤ 90)"
+    }
+  },
+  {
+    "name": "repo path: '..' segment accepted",
+    "ts": {
+      "file": "src/utils/repo-path.ts",
+      "from": " && seg !== \"..\");",
+      "to": ");"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/RepoPath.lean",
+      "from": "seg != [] && seg != [46] && seg != [46, 46]",
+      "to": "seg != [] && seg != [46]"
+    }
+  },
+  {
+    "name": "repo path: backslash accepted",
+    "ts": {
+      "file": "src/utils/repo-path.ts",
+      "from": "/[\\\\\\0]/.test(rel)",
+      "to": "/[\\0]/.test(rel)"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/RepoPath.lean",
+      "from": "!(rel.any fun c => c == 92 || c == 0)",
+      "to": "!(rel.any fun c => c == 0)"
+    }
+  },
+  {
+    "name": "repo path: absolute path accepted",
+    "ts": {
+      "file": "src/utils/repo-path.ts",
+      "from": "seg !== \"\" && seg !== \".\"",
+      "to": "seg !== \".\""
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/RepoPath.lean",
+      "from": "seg != [] && seg != [46] && seg != [46, 46]",
+      "to": "seg != [46] && seg != [46, 46]"
+    }
+  },
+  {
+    "name": "frontmatter: LINE SEPARATOR not folded in plain values",
+    "ts": {
+      "file": "src/skillify/skill-writer.ts",
+      "from": "\\u0085\\u2028\\u2029]+/g",
+      "to": "\\u0085\\u2029]+/g"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/Frontmatter.lean",
+      "from": "c == 127 || c == 133 || c == 8232 || c == 8233",
+      "to": "c == 127 || c == 133 || c == 8233"
+    }
+  },
+  {
+    "name": "frontmatter: only \\n folded in plain values",
+    "ts": {
+      "file": "src/skillify/skill-writer.ts",
+      "from": "/[\\u0000-\\u001f\\u007f\\u0085\\u2028\\u2029]+/g",
+      "to": "/[\\n]+/g"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/Frontmatter.lean",
+      "from": "def isFold (c : Nat) : Bool := c ≤ 31 || c == 127",
+      "to": "def isFold (c : Nat) : Bool := c == 10 || c == 127"
+    }
+  },
+  {
+    "name": "frontmatter: author written raw",
+    "ts": {
+      "file": "src/skillify/skill-writer.ts",
+      "from": "lines.push(`author: ${oneLine(fm.author)}`);",
+      "to": "lines.push(`author: ${fm.author}`);"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/Frontmatter.lean",
+      "from": "(fun a => (s \"author: \", oneLine a))",
+      "to": "(fun a => (s \"author: \", a))"
+    }
+  },
+  {
+    "name": "frontmatter: trigger written raw",
+    "ts": {
+      "file": "src/skillify/skill-writer.ts",
+      "from": "lines.push(`trigger: ${JSON.stringify(fm.trigger)}`);",
+      "to": "lines.push(`trigger: \"${fm.trigger}\"`);"
+    },
+    "lean": {
+      "file": "proofs/lean/Hivemind/Frontmatter.lean",
+      "from": "(fun t => (s \"trigger: \", json t))",
+      "to": "(fun t => (s \"trigger: \", 34 :: t ++ [34]))"
+    }
+  }
+]

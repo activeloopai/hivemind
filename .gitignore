@@ -34,3 +34,4 @@ harnesses/hermes/bundle/
 mcp/bundle/
 harnesses/pi/bundle/
 evals/
+proofs/lean/.lake/
