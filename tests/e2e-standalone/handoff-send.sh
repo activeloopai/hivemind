@@ -30,7 +30,10 @@ while read -r id name; do
     target="${name#e2e-pubkey-}"
     gh api "repos/$repo/actions/artifacts/$id/zip" > "$work/$id.zip"
     unzip -qo "$work/$id.zip" -d "$work/$id"
-    printf '%s' "$E2E_TOKEN" | openssl pkeyutl -encrypt -pubin -inkey "$work/$id/pub.pem" -pkeyopt rsa_padding_mode:oaep | openssl base64 -A > "$run/$target.enc"
+    # The token is longer than RSA-OAEP can hold: RSA wraps a random key, the key encrypts the token.
+    openssl rand -hex 32 > "$work/$id/key"
+    openssl pkeyutl -encrypt -pubin -inkey "$work/$id/pub.pem" -pkeyopt rsa_padding_mode:oaep -in "$work/$id/key" | openssl base64 -A > "$run/$target.key"
+    printf '%s' "$E2E_TOKEN" | openssl enc -aes-256-cbc -pbkdf2 -salt -pass "file:$work/$id/key" | openssl base64 -A > "$run/$target.enc"
     echo "encrypted for $target"
 done < "$work/list"
 git add -A

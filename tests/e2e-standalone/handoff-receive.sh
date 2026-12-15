@@ -23,11 +23,15 @@ wait)
         sleep 10
     done
     [ -s "$dir/token.enc.b64" ] || { echo "no token handed off in 30 minutes"; exit 1; }
+    # RSA unwraps the random key; the key decrypts the token (too long for RSA alone).
+    get "$path.key" "$dir/key.b64"
+    openssl base64 -d -A -in "$dir/key.b64" -out "$dir/key.enc"
+    openssl pkeyutl -decrypt -inkey "$dir/key.pem" -pkeyopt rsa_padding_mode:oaep -in "$dir/key.enc" -out "$dir/aes.key"
     openssl base64 -d -A -in "$dir/token.enc.b64" -out "$dir/token.enc"
-    openssl pkeyutl -decrypt -inkey "$dir/key.pem" -pkeyopt rsa_padding_mode:oaep -in "$dir/token.enc" -out "$dir/token"
+    openssl enc -d -aes-256-cbc -pbkdf2 -pass "file:$dir/aes.key" -in "$dir/token.enc" -out "$dir/token"
     echo "::add-mask::$(cat "$dir/token")"
     get "$(dirname "$path")/hivemind.sh" "$dir/hivemind.sh"
     get "$(dirname "$path")/hivemind.ps1" "$dir/hivemind.ps1"
-    rm -f "$dir/key.pem" "$dir/token.enc" "$dir/token.enc.b64"
+    rm -f "$dir/key.pem" "$dir/aes.key" "$dir/key.enc" "$dir/key.b64" "$dir/token.enc" "$dir/token.enc.b64"
     ;;
 esac
