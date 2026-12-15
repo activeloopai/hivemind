@@ -18,7 +18,7 @@
  */
 
 import {
-  existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, rmSync,
+  existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, linkSync,
   lstatSync, readlinkSync, symlinkSync, unlinkSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -767,7 +767,8 @@ export async function runPull(opts: PullOptions): Promise<PullSummary> {
     // plain row text. A SKILL.md that pull did not write and that carries no
     // version is the user's own hand-written skill: never replace it.
     const slotManaged = entriesForRoot(loadManifest(), opts.install, root).some(e => e.dirName === dirName);
-    const slotHasFile = existsSync(skillFile);
+    // A read, not an existence check: nothing here races a later write.
+    const slotHasFile = (() => { try { readFileSync(skillFile); return true; } catch { return false; } })();
     if (slotHasFile && !slotManaged && localVersion === null && !(opts.force ?? false)) {
       summary.entries.push({
         name, remoteVersion, localVersion: null,
@@ -799,12 +800,16 @@ export async function runPull(opts: PullOptions): Promise<PullSummary> {
     if (action === "wrote") {
       mkdirSync(skillDir, { recursive: true });
       // Backup any existing capped file before overwriting.
-      if (existsSync(skillFile)) {
-        // Never overwrite an earlier backup of a file pull did not write.
-        const bak = !slotManaged && existsSync(`${skillFile}.bak`)
-          ? `${skillFile}.bak-${Date.now()}`
-          : `${skillFile}.bak`;
-        try { renameSync(skillFile, bak); } catch { /* best effort */ }
+      if (slotHasFile) {
+        if (slotManaged) {
+          try { renameSync(skillFile, `${skillFile}.bak`); } catch { /* best effort */ }
+        } else {
+          // Never overwrite an earlier backup of a file pull did not write:
+          // linkSync fails on an existing name, so no check races the write.
+          for (const bak of [`${skillFile}.bak`, `${skillFile}.bak-${Date.now()}`]) {
+            try { linkSync(skillFile, bak); unlinkSync(skillFile); break; } catch { /* name taken */ }
+          }
+        }
       }
       // Preserve the stale copy's content whenever it is NOT older than the
       // remote row (equal version = possible un-versioned local edits) and
