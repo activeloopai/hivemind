@@ -4,11 +4,17 @@
 // config-IO code stays separate from the network code in index.ts and has
 // a narrow public surface.
 
-import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 /** Every tool registered by the openclaw plugin (contracts + setup hints). */
+
+/** The config file's permission bits, or 0600 when it cannot be read. */
+function configMode(path: string): number {
+  try { return statSync(path).mode & 0o777; } catch { return 0o600; }
+}
+
 export const HIVEMIND_TOOL_NAMES = [
   "hivemind_search",
   "hivemind_read",
@@ -136,8 +142,11 @@ export function ensureHivemindAllowlisted(): SetupResult {
   const backupPath = `${configPath}.bak-hivemind-${Date.now()}`;
   const tmpPath = `${configPath}.tmp-hivemind-${process.pid}`;
   try {
-    writeFileSync(backupPath, readFileSync(configPath, "utf-8"));
-    writeFileSync(tmpPath, JSON.stringify(updated, null, 2) + "\n");
+    // The config holds bot tokens and API keys: the backup and the new file
+    // keep the original's mode (0600 stays 0600), never the umask default.
+    const mode = configMode(configPath);
+    writeFileSync(backupPath, readFileSync(configPath, "utf-8"), { mode });
+    writeFileSync(tmpPath, JSON.stringify(updated, null, 2) + "\n", { mode });
     renameSync(tmpPath, configPath);
   } catch (e) {
     return { status: "error", configPath, error: `could not write config: ${e instanceof Error ? e.message : String(e)}` };
@@ -197,8 +206,11 @@ export function toggleAutoUpdateConfig(setTo?: boolean): AutoUpdateToggleResult 
   const backupPath = `${configPath}.bak-hivemind-${Date.now()}`;
   const tmpPath = `${configPath}.tmp-hivemind-${process.pid}`;
   try {
-    writeFileSync(backupPath, readFileSync(configPath, "utf-8"));
-    writeFileSync(tmpPath, JSON.stringify(updated, null, 2) + "\n");
+    // The config holds bot tokens and API keys: the backup and the new file
+    // keep the original's mode (0600 stays 0600), never the umask default.
+    const mode = configMode(configPath);
+    writeFileSync(backupPath, readFileSync(configPath, "utf-8"), { mode });
+    writeFileSync(tmpPath, JSON.stringify(updated, null, 2) + "\n", { mode });
     renameSync(tmpPath, configPath);
   } catch (e) {
     return { status: "error", configPath, error: `could not write config: ${e instanceof Error ? e.message : String(e)}` };

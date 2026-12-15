@@ -7,7 +7,7 @@ import { join, basename } from "node:path";
  * openclaw plugin's bundle could split fs writes from its fetch calls.
  *
  * Branches covered:
- *   - getIndexMarkerDir: env override vs default tmpdir() fallback.
+ *   - getIndexMarkerDir: env override vs default ~/.deeplake/index-markers.
  *   - buildIndexMarkerPath: special-character escaping in marker key.
  *   - hasFreshIndexMarker: missing file / malformed JSON / expired (>TTL) /
  *     fresh (<TTL) / non-numeric updatedAt.
@@ -22,7 +22,7 @@ const existsSyncMock = vi.fn();
 const readFileSyncMock = vi.fn();
 const writeFileSyncMock = vi.fn();
 const mkdirSyncMock = vi.fn();
-const tmpdirMock = vi.fn();
+const homedirMock = vi.fn();
 
 vi.mock("node:fs", async () => {
   const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
@@ -38,7 +38,7 @@ vi.mock("node:os", async () => {
   const actual = await vi.importActual<typeof import("node:os")>("node:os");
   return {
     ...actual,
-    tmpdir: () => tmpdirMock(),
+    homedir: () => homedirMock(),
   };
 });
 
@@ -55,7 +55,7 @@ beforeEach(() => {
   readFileSyncMock.mockReset();
   writeFileSyncMock.mockReset();
   mkdirSyncMock.mockReset();
-  tmpdirMock.mockReset().mockReturnValue("/tmp/test-tmp");
+  homedirMock.mockReset().mockReturnValue("/home/test-home");
 });
 
 afterEach(() => {
@@ -70,10 +70,10 @@ describe("getIndexMarkerDir", () => {
     expect(getIndexMarkerDir()).toBe("/custom/marker/dir");
   });
 
-  it("falls back to tmpdir()/hivemind-deeplake-indexes when env unset", async () => {
+  it("falls back to the user's own ~/.deeplake/index-markers, never a shared /tmp folder", async () => {
     const { getIndexMarkerDir } = await importMarkerStore();
-    expect(getIndexMarkerDir()).toBe(join("/tmp/test-tmp", "hivemind-deeplake-indexes"));
-    expect(tmpdirMock).toHaveBeenCalled();
+    expect(getIndexMarkerDir()).toBe(join("/home/test-home", ".deeplake", "index-markers"));
+    expect(homedirMock).toHaveBeenCalled();
   });
 });
 
@@ -81,7 +81,7 @@ describe("buildIndexMarkerPath", () => {
   it("joins workspace/org/table/suffix with __ separators", async () => {
     const { buildIndexMarkerPath } = await importMarkerStore();
     const p = buildIndexMarkerPath("ws1", "org1", "memory", "path_creation_date");
-    expect(p).toBe(join("/tmp/test-tmp", "hivemind-deeplake-indexes", "ws1__org1__memory__path_creation_date.json"));
+    expect(p).toBe(join("/home/test-home", ".deeplake", "index-markers", "ws1__org1__memory__path_creation_date.json"));
   });
 
   it("escapes any character outside [a-zA-Z0-9_.-] in the marker key", async () => {
@@ -97,7 +97,7 @@ describe("buildIndexMarkerPath", () => {
 });
 
 describe("hasFreshIndexMarker", () => {
-  const markerPath = "/tmp/test-tmp/hivemind-deeplake-indexes/m.json";
+  const markerPath = "/home/test-home/.deeplake/index-markers/m.json";
 
   it("returns false when the marker file doesn't exist", async () => {
     existsSyncMock.mockReturnValue(false);
@@ -169,15 +169,15 @@ describe("hasFreshIndexMarker", () => {
 
 describe("writeIndexMarker", () => {
   it("ensures the marker dir exists, then writes a JSON timestamp", async () => {
-    const markerPath = "/tmp/test-tmp/hivemind-deeplake-indexes/m.json";
+    const markerPath = "/home/test-home/.deeplake/index-markers/m.json";
     const { writeIndexMarker } = await importMarkerStore();
     writeIndexMarker(markerPath);
 
     expect(mkdirSyncMock).toHaveBeenCalledTimes(1);
     // join(...) so the expected separator matches the host (`\` on Windows).
     expect(mkdirSyncMock).toHaveBeenCalledWith(
-      join("/tmp/test-tmp", "hivemind-deeplake-indexes"),
-      { recursive: true },
+      join("/home/test-home", ".deeplake", "index-markers"),
+      { recursive: true, mode: 0o700 },
     );
     expect(writeFileSyncMock).toHaveBeenCalledTimes(1);
     const [path, body, encoding] = writeFileSyncMock.mock.calls[0];

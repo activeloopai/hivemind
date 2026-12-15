@@ -77,7 +77,7 @@ import { fileURLToPath } from "node:url";
 import { join as joinPath, dirname as dirnamePath } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import {
-  existsSync as fsExists, mkdirSync as fsMkdir, openSync as fsOpen,
+  existsSync as fsExists, mkdirSync as fsMkdir, mkdtempSync as fsMkdtemp, openSync as fsOpen,
   closeSync as fsClose, writeFileSync as fsWriteFile, constants as fsConstants,
   readFileSync as fsReadFile, renameSync as fsRename, unlinkSync as fsUnlink,
   statSync as fsStat,
@@ -627,8 +627,10 @@ function spawnOpenclawSkillifyWorker(a: OpenclawSpawnArgs): boolean {
     // advance makes the re-fire a no-op).
     return false;
   }
-  const tmpDir = joinPath(tmpdir(), `deeplake-skillify-openclaw-${projectKey}-${Date.now()}`);
-  try { fsMkdir(tmpDir, { recursive: true, mode: 0o700 }); }
+  // A NEW 0700 dir with a random name (it holds the token): a predictable name
+  // could be created first by another local user.
+  let tmpDir: string;
+  try { tmpDir = fsMkdtemp(joinPath(tmpdir(), `deeplake-skillify-openclaw-${projectKey}-`)); }
   catch (e: any) { a.loggerWarn?.(`skillify spawn: mkdir failed: ${e?.message ?? e}`); return false; }
   const configPath = joinPath(tmpDir, "config.json");
 

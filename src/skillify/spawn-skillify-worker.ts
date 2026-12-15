@@ -9,7 +9,7 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { writeFileSync, mkdirSync, appendFileSync, chmodSync } from "node:fs";
+import { writeFileSync, mkdirSync, mkdtempSync, appendFileSync, chmodSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import type { Config } from "../config.js";
 import { utcTimestamp } from "../utils/debug.js";
@@ -46,12 +46,11 @@ export interface SkillifySpawnOptions {
 export function spawnSkillifyWorker(opts: SkillifySpawnOptions): void {
   const { config, cwd, projectKey, project, bundleDir, agent, scopeConfig, currentSessionId, reason } = opts;
 
-  const tmpDir = join(tmpdir(), `deeplake-skillify-${projectKey}-${Date.now()}`);
-  // mode 0o700: tmpDir holds config.json with the user's full-org Deeplake API token.
-  // The file itself is written 0o600 below, but a world-readable directory still
-  // leaks the file's existence + name to other users on the host. Mirror of the
-  // Pi extension's spawnPiSkillifyWorker which already uses 0o700.
-  mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+  // tmpDir holds config.json with the user's full-org Deeplake API token.
+  // mkdtempSync makes a NEW 0700 dir with a random name: a predictable name
+  // let another local user create it first, own it, and plant a symlink at
+  // config.json that the token was then written through.
+  const tmpDir = mkdtempSync(join(tmpdir(), `deeplake-skillify-${projectKey}-`));
 
   // Resolve the gate CLI for this agent up front (faster cold-start in the
   // worker, fail-fast if the binary doesn't exist on this machine).

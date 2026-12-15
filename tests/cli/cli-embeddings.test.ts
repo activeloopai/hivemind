@@ -336,3 +336,34 @@ describe("uninstallEmbeddings — config flag side effect", () => {
     expect(getEmbeddingsEnabled()).toBe(false);
   });
 });
+
+describe("killEmbedDaemon — never trusts a pid file or socket of another user", () => {
+  // Another local user can create /tmp/hivemind-embed-<uid>.{pid,sock}
+  // first: bind a listener at the socket and write the pid of one of the
+  // victim's processes, so `hivemind embeddings disable` kills it.
+  it.skipIf(process.platform === "win32")("skips SIGTERM when the pid file and socket belong to another uid", async () => {
+    const { spawn } = await import("node:child_process");
+    const { createServer } = await import("node:net");
+    const { pidPathFor, socketPathFor } = await import("../../src/embeddings/protocol.js");
+    const realUid = process.getuid!();
+    // The files below are ours; claiming another uid makes them "foreign".
+    const uidSpy = vi.spyOn(process, "getuid").mockReturnValue(realUid + 1);
+    const sockDir = mkdtempSync(join(tmpdir(), "kill-foreign-"));
+    const victim = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+    const server = createServer(() => { /* accept */ });
+    try {
+      const uid = String(realUid + 1);
+      await new Promise<void>((r) => server.listen(socketPathFor(uid, sockDir), r));
+      writeFileSync(pidPathFor(uid, sockDir), String(victim.pid));
+      killEmbedDaemon(sockDir);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(victim.exitCode).toBeNull();
+      expect(victim.signalCode).toBeNull();
+    } finally {
+      uidSpy.mockRestore();
+      victim.kill("SIGKILL");
+      server.close();
+      rmSync(sockDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
