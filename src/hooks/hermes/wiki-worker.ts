@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { finalizeSummary, releaseLock, readState } from "../summary-state.js";
 import { readSessionEventCache } from "../session-event-cache.js";
 import { buildSessionPath } from "../../utils/session-path.js";
+import { cleanSummaryReply, inlineBudget, inlineSummaryPrompt, makeAgentJail, noToolSummaryInvocation, trustedSessionPath } from "../shared/summary-agent.js";
 import { capLinesByBytes, markSummaryUnwritten, newRowsFromWindow, stampOffset, summaryWasWritten, WIKI_FALLBACK_MAX_ROWS, WIKI_JSONL_MAX_BYTES } from "../wiki-offset.js";
 import { redactSecrets } from "../shared/redact.js";
 import { uploadSummary } from "../upload-summary.js";
@@ -181,9 +182,7 @@ async function main(): Promise<void> {
         `SELECT DISTINCT path FROM "${cfg.sessionsTable}" ` +
         `WHERE path LIKE '${esc(`/sessions/${cfg.userName}/%${cfg.sessionId}%`)}' LIMIT 1`
       );
-      jsonlServerPath = pathRows.length > 0
-        ? pathRows[0].path as string
-        : `/sessions/unknown/${cfg.sessionId}.jsonl`;
+      jsonlServerPath = trustedSessionPath(pathRows[0]?.path, cfg.userName, `/sessions/unknown/${cfg.sessionId}.jsonl`);
     }
 
     // 2. Determine how many rows were already summarized (resumed session).
@@ -264,7 +263,7 @@ async function main(): Promise<void> {
     wlog(`found ${jsonlLines} events (${kept.length} new since offset ${prevOffset}) at ${jsonlServerPath}`);
 
     // 3. Build prompt and run codex exec
-    const prompt = cfg.promptTemplate
+    const filledPrompt = cfg.promptTemplate
       .replace(/__JSONL__/g, tmpJsonl)
       .replace(/__SUMMARY__/g, tmpSummary)
       .replace(/__SESSION_ID__/g, cfg.sessionId)
@@ -272,40 +271,31 @@ async function main(): Promise<void> {
       .replace(/__PREV_OFFSET__/g, String(prevOffset))
       .replace(/__JSONL_LINES__/g, String(jsonlLines))
       .replace(/__JSONL_SERVER_PATH__/g, jsonlServerPath);
+    const existingForPrompt = prevOffset > 0 && existsSync(tmpSummary) ? readFileSync(tmpSummary, "utf-8") : null;
+    const { prompt, dropped: inlineDropped } = inlineSummaryPrompt(filledPrompt, kept, existingForPrompt, inlineBudget("hermes"));
+    if (inlineDropped > 0) wlog(`prompt budget: summarizing newest ${kept.length - inlineDropped} rows, skipping ${inlineDropped} older rows`);
 
     wlog(`running hermes -z (provider=${cfg.hermesProvider}, model=${cfg.hermesModel})`);
     let execSucceeded = false;
     const summaryBeforeExec = existsSync(tmpSummary) ? readFileSync(tmpSummary, "utf-8") : null;
     const summaryBaseline = markSummaryUnwritten(tmpSummary, { existsSync, utimesSync, statSync });
     try {
-      // hermes -z (--oneshot) is the non-interactive mode. --yolo
-      // auto-approves tool use within the spawned hermes process.
-      // TODO(windows): unlike claude/codex/cursor/pi this spawn is NOT yet
-      // cross-platform. The prompt rides as the value of `-z`, so the stdin
-      // workaround used by buildTrailingPromptInvocation can't be applied
-      // verbatim (dropping `-z`'s value would consume the next flag), and we
-      // haven't confirmed hermes reads the prompt from stdin. On Windows a
-      // `.cmd` hermes shim still can't be spawned here. Fix once hermes' stdin
-      // behavior is verified on a Windows box.
-      execFileSync(cfg.hermesBin, [
-        "-z", prompt,
-        "--provider", cfg.hermesProvider,
-        "-m", cfg.hermesModel,
-        "--yolo",
-        "--ignore-user-config",
-      ], {
-        stdio: ["ignore", "pipe", "pipe"],
-        // Suppress the visible console window Windows would otherwise pop for
-        // a child of this console-less detached worker. No-op on POSIX.
-        windowsHide: true,
+      // hermes -z auto-approves every tool it loads, so the toolset is the
+      // only limit: `-t todo` loads one in-memory planning tool and nothing
+      // else. The transcript and summary are inline and the summary is the
+      // reply (see summary-agent.ts).
+      // TODO(windows): the prompt rides as the value of `-z`, so a `.cmd`
+      // hermes shim still cannot be spawned here.
+      const inv = noToolSummaryInvocation("hermes", cfg.hermesBin, { provider: cfg.hermesProvider, model: cfg.hermesModel }, prompt);
+      const out = execFileSync(inv.file, inv.args, {
+        ...inv.options,
+        cwd: makeAgentJail(tmpDir),
         timeout: 120_000,
-        // hermes streams to stdout, which execFileSync buffers. The Node
-        // default (1 MB) overflows to ENOBUFS on a verbose run, killing the
-        // summary. The summary is written to a file, not read from stdout, so
-        // we only need headroom to drain it.
         maxBuffer: 64 * 1024 * 1024,
         env: { ...process.env, HIVEMIND_WIKI_WORKER: "1", HIVEMIND_CAPTURE: "false" },
       });
+      const reply = cleanSummaryReply(String(out ?? ""));
+      if (reply) writeFileSync(tmpSummary, reply);
       execSucceeded = true;
       wlog("hermes -z exited (code 0)");
     } catch (e: any) {

@@ -14,7 +14,7 @@
 
 import { readFileSync, writeFileSync, existsSync, statSync, utimesSync, appendFileSync, mkdirSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { buildTrailingPromptInvocation } from "../wiki-worker-spawn.js";
+import { cleanSummaryReply, inlineBudget, inlineSummaryPrompt, makeAgentJail, noToolSummaryInvocation, trustedSessionPath } from "../shared/summary-agent.js";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { finalizeSummary, releaseLock, readState } from "../summary-state.js";
@@ -181,9 +181,7 @@ async function main(): Promise<void> {
         `SELECT DISTINCT path FROM "${cfg.sessionsTable}" ` +
         `WHERE path LIKE '${esc(`/sessions/${cfg.userName}/%${cfg.sessionId}%`)}' LIMIT 1`
       );
-      jsonlServerPath = pathRows.length > 0
-        ? pathRows[0].path as string
-        : `/sessions/unknown/${cfg.sessionId}.jsonl`;
+      jsonlServerPath = trustedSessionPath(pathRows[0]?.path, cfg.userName, `/sessions/unknown/${cfg.sessionId}.jsonl`);
     }
 
     // 2. Determine how many rows were already summarized (resumed session).
@@ -262,7 +260,7 @@ async function main(): Promise<void> {
     wlog(`found ${jsonlLines} events (${kept.length} new since offset ${prevOffset}) at ${jsonlServerPath}`);
 
     // 3. Build prompt and run codex exec
-    const prompt = cfg.promptTemplate
+    const filledPrompt = cfg.promptTemplate
       .replace(/__JSONL__/g, tmpJsonl)
       .replace(/__SUMMARY__/g, tmpSummary)
       .replace(/__SESSION_ID__/g, cfg.sessionId)
@@ -270,30 +268,28 @@ async function main(): Promise<void> {
       .replace(/__PREV_OFFSET__/g, String(prevOffset))
       .replace(/__JSONL_LINES__/g, String(jsonlLines))
       .replace(/__JSONL_SERVER_PATH__/g, jsonlServerPath);
+    const existingForPrompt = prevOffset > 0 && existsSync(tmpSummary) ? readFileSync(tmpSummary, "utf-8") : null;
+    const { prompt, dropped: inlineDropped } = inlineSummaryPrompt(filledPrompt, kept, existingForPrompt, inlineBudget("cursor"));
+    if (inlineDropped > 0) wlog(`prompt budget: summarizing newest ${kept.length - inlineDropped} rows, skipping ${inlineDropped} older rows`);
 
     wlog(`running cursor-agent --print (model=${cfg.cursorModel})`);
     let execSucceeded = false;
     const summaryBeforeExec = existsSync(tmpSummary) ? readFileSync(tmpSummary, "utf-8") : null;
     const summaryBaseline = markSummaryUnwritten(tmpSummary, { existsSync, utimesSync, statSync });
     try {
-      // cursor-agent --print is the non-interactive headless mode. --force
-      // auto-allows tools (matches the bypass-approvals semantic codex used).
-      const inv = buildTrailingPromptInvocation(cfg.cursorBin, [
-        "--print",
-        "--model", cfg.cursorModel,
-        "--force",
-        "--output-format", "text",
-      ], prompt);
-      execFileSync(inv.file, inv.args, {
+      // No tools: ask mode (read-only), no --force, and a jail dir whose
+      // .cursor/cli.json denies every tool. The transcript and summary are
+      // inline and the summary is the reply (see summary-agent.ts).
+      const inv = noToolSummaryInvocation("cursor", cfg.cursorBin, { model: cfg.cursorModel }, prompt);
+      const out = execFileSync(inv.file, inv.args, {
         ...inv.options,
+        cwd: makeAgentJail(tmpDir),
         timeout: 120_000,
-        // The agent streams to stdout, which execFileSync buffers. The Node
-        // default (1 MB) overflows to ENOBUFS on a verbose run, killing the
-        // summary. The summary is written to a file, not read from stdout, so
-        // we only need headroom to drain it.
         maxBuffer: 64 * 1024 * 1024,
         env: { ...process.env, HIVEMIND_WIKI_WORKER: "1", HIVEMIND_CAPTURE: "false" },
       });
+      const reply = cleanSummaryReply(String(out ?? ""));
+      if (reply) writeFileSync(tmpSummary, reply);
       execSucceeded = true;
       wlog("cursor-agent --print exited (code 0)");
     } catch (e: any) {

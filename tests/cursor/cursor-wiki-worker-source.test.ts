@@ -15,13 +15,10 @@ const WORKER_SRC = readFileSync(join(REPO_ROOT, "src/hooks/cursor/wiki-worker.ts
 const SPAWN_SRC = readFileSync(join(REPO_ROOT, "src/hooks/cursor/spawn-wiki-worker.ts"), "utf-8");
 
 describe("cursor wiki-worker source", () => {
-  it("shells `cursor-agent --print --model X --force` (NOT codex exec)", () => {
-    // Cross-platform spawn goes through buildTrailingPromptInvocation(cfg.cursorBin, …).
-    expect(WORKER_SRC).toMatch(/buildTrailingPromptInvocation\(\s*cfg\.cursorBin/);
-    expect(WORKER_SRC).toContain('"--print"');
-    expect(WORKER_SRC).toContain('"--model"');
-    expect(WORKER_SRC).toContain('"--force"');
-    expect(WORKER_SRC).not.toMatch(/buildTrailingPromptInvocation\(\s*cfg\.codexBin/);
+  it("shells cursor-agent through the no-tools summary invocation (NOT codex exec, never --force)", () => {
+    expect(WORKER_SRC).toMatch(/noToolSummaryInvocation\(\s*"cursor",\s*cfg\.cursorBin/);
+    expect(WORKER_SRC).not.toContain('"--force"');
+    expect(WORKER_SRC).not.toMatch(/cfg\.codexBin/);
     expect(WORKER_SRC).not.toMatch(/"--dangerously-bypass-approvals-and-sandbox"/);
   });
 

@@ -15,6 +15,7 @@ const releaseLockMock = vi.fn();
 const readStateMock = vi.fn();
 const uploadSummaryMock = vi.fn();
 const execFileSyncMock = vi.fn();
+const promptOf = (a: string[], o?: any): string => o?.input ?? a.find((x) => typeof x === "string" && x.includes("SUMMARY=")) ?? a[a.length - 1];
 const embedSummaryMock = vi.fn();
 
 vi.mock("../../src/hooks/summary-state.js", () => ({
@@ -116,7 +117,7 @@ describe("pi wiki-worker — behavior", () => {
     expect(releaseLockMock).toHaveBeenCalledWith("sid-pi");
   });
 
-  it("runs pi --print --provider --model with the prompt as the trailing arg and uploads agent=pi", async () => {
+  it("runs pi --print --no-tools with the prompt on stdin and uploads its reply as agent=pi", async () => {
     fetchMock.mockImplementation(async (_u: string, init: any) => {
       const sql = JSON.parse(init.body).query as string;
       if (sql.startsWith("SELECT count(*) AS n")) return jsonResp({ columns: ["n"], rows: [[1]] });
@@ -129,16 +130,14 @@ describe("pi wiki-worker — behavior", () => {
       if (sql.startsWith("SELECT summary FROM")) return jsonResp({ columns: ["summary"], rows: [] });
       throw new Error(`unexpected query: ${sql}`);
     });
-    execFileSyncMock.mockImplementation((bin: string, args: string[]) => {
+    execFileSyncMock.mockImplementation((bin: string, args: string[], opts?: any) => {
       expect(bin).toBe("/fake/pi");
-      expect(args).toContain("--print");
+      // No tools; the prompt travels on stdin and the summary is the reply.
+      expect(args.slice(0, 2)).toEqual(["--print", "--no-tools"]);
       expect(args).toContain("--provider");
       expect(args).toContain("--model");
-      // On Unix the prompt is the trailing positional arg (no shell, no stdin).
-      const prompt = args[args.length - 1];
-      const summaryPath = prompt.match(/SUMMARY=(\S+)/)![1];
-      writeFileSync(summaryPath, "# Session sid-pi\n\n## What Happened\ndone.\n");
-      return Buffer.from("");
+      expect(opts.input).toContain("hi pi");
+      return Buffer.from("# Session sid-pi\n\n## What Happened\ndone.\n");
     });
     await runWorker();
 
@@ -203,7 +202,6 @@ describe("pi wiki-worker — behavior", () => {
   });
 });
 
-const promptOf = (a: string[]) => a.find((x) => typeof x === "string" && x.includes("SUMMARY="))!;
 
 describe("pi wiki-worker — bounded-fetch edges + error paths (coverage)", () => {
   function setupFetch(opts: { total: number; msgRows?: number; summaryOffset?: number }) {
@@ -218,7 +216,7 @@ describe("pi wiki-worker — bounded-fetch edges + error paths (coverage)", () =
       return jsonResp({ columns: [], rows: [] });
     });
   }
-  const writesSummary = () => execFileSyncMock.mockImplementation((_b: string, a: string[]) => { writeFileSync(promptOf(a).match(/SUMMARY=(\S+)/)![1], "# S\n\n## What Happened\ndone\n"); return Buffer.from(""); });
+  const writesSummary = () => execFileSyncMock.mockImplementation((_b: string, a: string[], o?: any) => { writeFileSync(promptOf(a, o).match(/SUMMARY=(\S+)/)![1], "# S\n\n## What Happened\ndone\n"); return Buffer.from(""); });
 
   it("skips when the resume offset already covers every row", async () => {
     setupFetch({ total: 5, summaryOffset: 5 }); writesSummary(); await runWorker();
@@ -281,7 +279,7 @@ describe("pi wiki-worker — bounded-fetch edges + error paths (coverage)", () =
   });
   it("skips upload when exec throws AFTER a partial summary write", async () => {
     setupFetch({ total: 2 });
-    execFileSyncMock.mockImplementation((_b: string, a: string[]) => { writeFileSync(promptOf(a).match(/SUMMARY=(\S+)/)![1], "junk"); throw new Error("crash"); });
+    execFileSyncMock.mockImplementation((_b: string, a: string[], o?: any) => { writeFileSync(promptOf(a, o).match(/SUMMARY=(\S+)/)![1], "junk"); throw new Error("crash"); });
     await runWorker();
     expect(uploadSummaryMock).not.toHaveBeenCalled();
   });
@@ -316,7 +314,7 @@ describe("pi wiki-worker — unknown server path (coverage)", () => {
       if (sql.startsWith("SELECT DISTINCT path")) return jsonResp({ columns: ["path"], rows: [] });
       return jsonResp({ columns: ["summary"], rows: [] });
     });
-    execFileSyncMock.mockImplementation((_b: string, a: string[]) => { writeFileSync(promptOf(a).match(/SUMMARY=(\S+)/)![1], "# S\n\n## What Happened\nok\n"); return Buffer.from(""); });
+    execFileSyncMock.mockImplementation((_b: string, a: string[], o?: any) => { writeFileSync(promptOf(a, o).match(/SUMMARY=(\S+)/)![1], "# S\n\n## What Happened\nok\n"); return Buffer.from(""); });
     await runWorker();
     expect(uploadSummaryMock).toHaveBeenCalledTimes(1);
     expect(releaseLockMock).toHaveBeenCalledWith("sid-pi");

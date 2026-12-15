@@ -14,15 +14,13 @@ const REPO_ROOT = process.cwd();
 const WORKER_SRC = readFileSync(join(REPO_ROOT, "src/hooks/hermes/wiki-worker.ts"), "utf-8");
 const SPAWN_SRC = readFileSync(join(REPO_ROOT, "src/hooks/hermes/spawn-wiki-worker.ts"), "utf-8");
 const SESSION_START_SRC = readFileSync(join(REPO_ROOT, "src/hooks/hermes/session-start.ts"), "utf-8");
+const SHARED_SRC = readFileSync(join(REPO_ROOT, "src/hooks/shared/summary-agent.ts"), "utf-8");
 
 describe("hermes wiki-worker source", () => {
-  it("shells `hermes -z PROMPT --provider X -m Y --yolo` (NOT codex exec)", () => {
-    expect(WORKER_SRC).toMatch(/execFileSync\(\s*cfg\.hermesBin/);
-    expect(WORKER_SRC).toContain('"-z"');
-    expect(WORKER_SRC).toContain('"--provider"');
-    expect(WORKER_SRC).toContain('"-m"');
-    expect(WORKER_SRC).toContain('"--yolo"');
-    expect(WORKER_SRC).not.toMatch(/execFileSync\(\s*cfg\.codexBin/);
+  it("shells hermes through the no-tools summary invocation (NOT codex exec, never --yolo)", () => {
+    expect(WORKER_SRC).toMatch(/noToolSummaryInvocation\(\s*"hermes",\s*cfg\.hermesBin/);
+    expect(WORKER_SRC).not.toContain('"--yolo"');
+    expect(WORKER_SRC).not.toMatch(/cfg\.codexBin/);
     expect(WORKER_SRC).not.toMatch(/"--dangerously-bypass-approvals-and-sandbox"/);
   });
 
@@ -31,7 +29,8 @@ describe("hermes wiki-worker source", () => {
     // going through the wiki-worker-spawn builders, so it needs its own guard.
     // Scoped to the hermesBin call ([^)]* = no closing paren in between) so
     // the guard fails if the option drifts out of the spawn.
-    expect(WORKER_SRC).toMatch(/execFileSync\(\s*cfg\.hermesBin[^)]*windowsHide:\s*true/);
+    expect(WORKER_SRC).toMatch(/execFileSync\(\s*inv\.file,\s*inv\.args,\s*\{\s*\.\.\.inv\.options/);
+    expect(SHARED_SRC).toMatch(/case "hermes":[\s\S]*?windowsHide:\s*true/);
   });
 
   it("config carries hermesBin + hermesProvider + hermesModel (not codexBin)", () => {

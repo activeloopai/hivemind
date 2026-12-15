@@ -115,8 +115,8 @@ function trackingFetch(sqls: string[], summaryRows: unknown[][] = []): void {
 }
 
 function writesSummary(): void {
-  execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
-    const prompt = args[args.indexOf("-p") + 1];
+  execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
+    const prompt: string = opts.input;
     const summaryPath = prompt.match(/SUMMARY=(\S+)/)![1];
     writeFileSync(summaryPath, "# Session sid-cache\n\n## What Happened\ndone.\n");
     return Buffer.from("");
@@ -156,8 +156,8 @@ describe("wiki-worker — local cache fast path", () => {
     const sqls: string[] = [];
     trackingFetch(sqls);
     let capturedJsonl: string | null = null;
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
-      const prompt = args[args.indexOf("-p") + 1];
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
+      const prompt: string = opts.input;
       capturedJsonl = readFileSync(prompt.match(/JSONL=(\S+)/)![1], "utf-8");
       writeFileSync(prompt.match(/SUMMARY=(\S+)/)![1], "# s\n\n## What Happened\nok\n");
       return Buffer.from("");
@@ -179,7 +179,7 @@ describe("wiki-worker — local cache fast path", () => {
     expect(log).toContain("loaded 5 events from local cache");
 
     // Server path derived locally via buildSessionPath (canonical 4-tuple).
-    const prompt = execFileSyncMock.mock.calls[0][1][execFileSyncMock.mock.calls[0][1].indexOf("-p") + 1] as string;
+    const prompt = execFileSyncMock.mock.calls[0][2].input as string;
     expect(prompt).toContain("SRC=/sessions/alice/alice_org_default_sid-cache.jsonl");
     expect(prompt).toContain("LINES=5");
     expect(finalizeSummaryMock).toHaveBeenCalledWith("sid-cache", 5);

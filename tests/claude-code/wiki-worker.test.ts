@@ -28,6 +28,7 @@ const releaseLockMock = vi.fn();
 const readStateMock = vi.fn();
 const uploadSummaryMock = vi.fn();
 const execFileSyncMock = vi.fn();
+const promptOf = (a: string[], o?: any): string => o?.input ?? a.find((x) => typeof x === "string" && x.includes("SUMMARY=")) ?? a[a.length - 1];
 const embedSummaryMock = vi.fn();
 
 vi.mock("../../src/hooks/summary-state.js", () => ({
@@ -268,14 +269,12 @@ describe("wiki-worker — happy path", () => {
     // Simulate claude -p producing a summary file. We also snapshot the
     // reconstructed JSONL here because cleanup() will rmSync tmpDir
     // before the test can read it back from disk.
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
-      const promptIdx = args.indexOf("-p") + 1;
-      const prompt = args[promptIdx];
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
+      const prompt = promptOf(args, opts);
       const jsonlPath = prompt.match(/JSONL=(\S+)/)![1];
       capturedJsonl = readFileSync(jsonlPath, "utf-8");
-      const summaryPath = prompt.match(/SUMMARY=(\S+)/)![1];
-      writeFileSync(summaryPath, "# Session sid-worker\n\n## What Happened\nStuff happened.\n");
-      return Buffer.from("");
+      // No tools: the summary is the agent's reply on stdout.
+      return Buffer.from("# Session sid-worker\n\n## What Happened\nStuff happened.\n");
     });
     await runWorker();
 
@@ -286,24 +285,14 @@ describe("wiki-worker — happy path", () => {
     // claude -p was called with the prompt template expanded
     expect(execFileSyncMock).toHaveBeenCalledTimes(1);
     const calledArgs = execFileSyncMock.mock.calls[0][1] as string[];
-    expect(calledArgs[0]).toBe("-p");
-    expect(calledArgs).toContain("--no-session-persistence");
-    expect(calledArgs).toContain("--model");
-    expect(calledArgs).toContain("haiku");
-    // The scratch dir is granted explicitly instead of relying on
-    // bypassPermissions, which an enterprise policy can disable.
-    expect(calledArgs).not.toContain("--permission-mode");
-    expect(calledArgs).not.toContain("bypassPermissions");
-    // Pin the granted VALUES, not just the flag names: a grant naming the
-    // wrong directory reads identically to a correct one under a presence-only
-    // assertion, and would leave the child just as unable to reach tmpDir.
-    expect(calledArgs.slice(calledArgs.indexOf("--add-dir"))).toEqual([
-      "--add-dir", tmpDir,
-      "--allowedTools", "Read", "Write",
+    // No tools at all: the transcript and summary are inline, the summary is
+    // the reply. Text in the prompt can come from other org members.
+    expect(calledArgs).toEqual([
+      "-p", "--no-session-persistence", "--model", "haiku", "--tools", "", "--strict-mcp-config",
     ]);
 
     // Prompt template was expanded with real values
-    const prompt = calledArgs[1];
+    const prompt = promptOf(calledArgs, execFileSyncMock.mock.calls[0][2]);
     expect(prompt).toContain("SID=sid-worker");
     expect(prompt).toContain("PROJ=proj");
     expect(prompt).toContain("LINES=2");
@@ -331,15 +320,15 @@ describe("wiki-worker — happy path", () => {
     // 14 total rows, existing summary offset 12 → only rows 13 and 14 are new.
     mkFetch(undefined, 1, true, 14);
     let capturedJsonl: string | null = null;
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
-      const prompt = args[args.indexOf("-p") + 1];
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
+      const prompt = promptOf(args, opts);
       capturedJsonl = readFileSync(prompt.match(/JSONL=(\S+)/)![1], "utf-8");
       const summaryPath = prompt.match(/SUMMARY=(\S+)/)![1];
       writeFileSync(summaryPath, "# Session sid-worker\n\n## What Happened\ndone.\n");
       return Buffer.from("");
     });
     await runWorker();
-    const prompt = execFileSyncMock.mock.calls[0][1][execFileSyncMock.mock.calls[0][1].indexOf("-p") + 1] as string;
+    const prompt = promptOf(execFileSyncMock.mock.calls[0][1], execFileSyncMock.mock.calls[0][2]);
     expect(prompt).toContain("OFFSET=12");
     // Only the rows after the offset reach the JSONL — not the full session.
     expect(capturedJsonl!.trim().split("\n")).toHaveLength(2);
@@ -352,7 +341,7 @@ describe("wiki-worker — happy path", () => {
 
   it("caps the claude -p output buffer so a verbose run can't ENOBUFS", async () => {
     mkFetch();
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
       writeFileSync(args[args.indexOf("-p") + 1].match(/SUMMARY=(\S+)/)![1], "# s\n\n## What Happened\nx\n");
       return Buffer.from("");
     });
@@ -398,8 +387,8 @@ describe("wiki-worker — happy path", () => {
     // Captured inside the mock: the worker rmSync's tmpDir on the way out, so
     // the pre-seed can only be observed while the child is "running".
     let preSeeded: string | null = null;
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
-      const summaryPath = args[1].match(/SUMMARY=(\S+)/)![1];
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
+      const summaryPath = promptOf(args, opts).match(/SUMMARY=(\S+)/)![1];
       preSeeded = existsSync(summaryPath) ? readFileSync(summaryPath, "utf-8") : null;
       return Buffer.from("");  // exit 0, wrote nothing
     });
@@ -421,8 +410,8 @@ describe("wiki-worker — happy path", () => {
     // freeze the offset and re-summarize those rows on every future run, so
     // the guard also checks whether the file was touched.
     mkFetch(undefined, 1, true, 14);
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
-      const summaryPath = args[1].match(/SUMMARY=(\S+)/)![1];
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
+      const summaryPath = promptOf(args, opts).match(/SUMMARY=(\S+)/)![1];
       // A plain rewrite of the same bytes, with NO mtime manipulation — the
       // worst case for a content-only check, and the case a coarse filesystem
       // clock would hide if the guard compared against "just now".
@@ -438,8 +427,8 @@ describe("wiki-worker — happy path", () => {
     // The mirror of the guard above: a real run that DOES rewrite the file must
     // keep uploading and stamping, so the fix cannot silently freeze summaries.
     mkFetch(undefined, 1, true, 14);
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
-      const summaryPath = args[1].match(/SUMMARY=(\S+)/)![1];
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
+      const summaryPath = promptOf(args, opts).match(/SUMMARY=(\S+)/)![1];
       writeFileSync(summaryPath, "# Session X\n\n## What Happened\nfresh body written by this run.\n");
       return Buffer.from("");
     });
@@ -449,16 +438,16 @@ describe("wiki-worker — happy path", () => {
     expect(finalizeSummaryMock).toHaveBeenCalledWith("sid-worker", 14);
   });
 
-  it("defaults to /sessions/unknown/ when the path SELECT returns no rows", async () => {
+  it("builds the session path locally when the path SELECT returns no rows", async () => {
     mkFetch(undefined, 0);
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
-      const summaryPath = args[1].match(/SUMMARY=(\S+)/)![1];
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
+      const summaryPath = promptOf(args, opts).match(/SUMMARY=(\S+)/)![1];
       writeFileSync(summaryPath, "# Session\n\n## What Happened\nfallback.\n");
       return Buffer.from("");
     });
     await runWorker();
-    const prompt = execFileSyncMock.mock.calls[0][1][1] as string;
-    expect(prompt).toContain("SRC=/sessions/unknown/sid-worker.jsonl");
+    const prompt = promptOf(execFileSyncMock.mock.calls[0][1], execFileSyncMock.mock.calls[0][2]);
+    expect(prompt).toMatch(/SRC=\/sessions\/alice\/alice_\S*_sid-worker\.jsonl/);
   });
 
   it("serializes event rows that arrive as objects (JSONB) instead of strings", async () => {
@@ -481,10 +470,10 @@ describe("wiki-worker — happy path", () => {
       return jsonResp({ columns: ["summary"], rows: [] });
     });
     let capturedJsonl: string | null = null;
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
-      const jsonlPath = args[1].match(/JSONL=(\S+)/)![1];
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
+      const jsonlPath = promptOf(args, opts).match(/JSONL=(\S+)/)![1];
       capturedJsonl = readFileSync(jsonlPath, "utf-8");
-      const summaryPath = args[1].match(/SUMMARY=(\S+)/)![1];
+      const summaryPath = promptOf(args, opts).match(/SUMMARY=(\S+)/)![1];
       writeFileSync(summaryPath, "x");
       return Buffer.from("");
     });
@@ -595,8 +584,8 @@ describe("wiki-worker — finalize + release edge cases", () => {
       if (sql.startsWith("SELECT DISTINCT path")) return jsonResp({ columns: ["path"], rows: [["/x.jsonl"]] });
       return jsonResp({ columns: ["summary"], rows: [] });
     });
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
-      const summaryPath = args[1].match(/SUMMARY=(\S+)/)![1];
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
+      const summaryPath = promptOf(args, opts).match(/SUMMARY=(\S+)/)![1];
       writeFileSync(summaryPath, "# s\n## What Happened\nX\n");
       return Buffer.from("");
     });
@@ -619,8 +608,8 @@ describe("wiki-worker — finalize + release edge cases", () => {
   });
 
   it("does not upload when the summary file is present but empty", async () => {
-    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
-      const summaryPath = args[1].match(/SUMMARY=(\S+)/)![1];
+    execFileSyncMock.mockImplementation((_bin: string, args: string[], opts?: any) => {
+      const summaryPath = promptOf(args, opts).match(/SUMMARY=(\S+)/)![1];
       writeFileSync(summaryPath, "   \n");
       return Buffer.from("");
     });
