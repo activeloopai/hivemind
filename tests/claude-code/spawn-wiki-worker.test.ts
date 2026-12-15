@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -410,5 +411,28 @@ describe("agent model/provider env-var overrides (non-default branch)", () => {
     const cfg = readSpawnedConfig();
     expect(cfg.hermesProvider).toBe("anthropic");
     expect(cfg.hermesModel).toBe("claude-opus-4-8");
+  });
+});
+
+describe.skipIf(process.platform === "win32")("every wiki spawner keeps the token private", () => {
+  // config.json holds the org token and the dir later holds the transcript.
+  // Under the default umask they were 0755/0644 in the shared tmp dir, so any
+  // other user on the host could read the token.
+  const spawners = {
+    claude: spawnWikiWorker,
+    codex: spawnCodexWikiWorker,
+    cursor: spawnCursorWikiWorker,
+    hermes: spawnHermesWikiWorker,
+  } as const;
+  it.each(Object.keys(spawners) as (keyof typeof spawners)[])("%s: dir 0700, config.json 0600, a fresh dir each spawn", (name) => {
+    const { bundleDir } = plantBundle(".claude-plugin");
+    const run = () => spawners[name]({ config: fakeConfig(), sessionId: "s-perm", cwd: "/work/x", bundleDir, reason: "TestSpawn" });
+    run();
+    run();
+    const [first, second] = spawnCalls.map(c => c.args[1] as string);
+    expect(dirname(first)).not.toBe(dirname(second));
+    expect(statSync(dirname(first)).mode & 0o777).toBe(0o700);
+    expect(statSync(first).mode & 0o777).toBe(0o600);
+    for (const p of [first, second]) rmSync(dirname(p), { recursive: true, force: true });
   });
 });

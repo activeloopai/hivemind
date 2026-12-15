@@ -90,9 +90,9 @@ The installer detects every supported assistant on your machine (table below), w
 
 ```bash
 HIVEMIND_TOKEN=<your-token> hivemind install
-# or
-hivemind install --token <your-token>
 ```
+
+Use the environment variable, not `--token`: other users on the machine can read a command-line argument in the process list.
 
 Get a token from your account settings on https://deeplake.ai. With no token in a non-interactive shell, the install completes with hooks but skips sign-in; run `hivemind login` later to enable shared memory.
 

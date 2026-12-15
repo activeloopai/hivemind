@@ -28,6 +28,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   DEFAULT_CLIENT_TIMEOUT_MS,
+  ownedByCurrentUser,
   pidPathFor,
   socketPathFor,
   type EmbedKind,
@@ -119,6 +120,11 @@ function readPidFile(path: string): number | "empty" | null {
 
 function connectOnce(socketPath: string, timeoutMs: number): Promise<Socket> {
   return new Promise((resolve, reject) => {
+    // /tmp is shared: never talk to a socket another local user created.
+    if (!ownedByCurrentUser(socketPath)) {
+      reject(new Error("embed socket missing or not owned by this user"));
+      return;
+    }
     const sock = connect(socketPath);
     /* v8 ignore next 4 — Unix-socket connect always fires connect or error
        immediately; the timeout exists as a last-resort safety net. */

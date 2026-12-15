@@ -5,7 +5,7 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import type { Config } from "../../config.js";
 import { makeWikiLogger } from "../../utils/wiki-log.js";
@@ -92,8 +92,10 @@ export function spawnCursorWikiWorker(opts: SpawnOptions): void {
   const { config, sessionId, cwd, bundleDir, reason } = opts;
   const projectName = projectNameFromCwd(cwd);
 
-  const tmpDir = join(tmpdir(), `deeplake-wiki-${sessionId}-${Date.now()}`);
-  mkdirSync(tmpDir, { recursive: true });
+  // mkdtemp makes a new dir with mode 0700 and a random suffix: config.json
+  // below holds the org token and the dir later holds the session transcript,
+  // so no other user on the host may list, read or pre-create it.
+  const tmpDir = mkdtempSync(join(tmpdir(), `deeplake-wiki-${sessionId}-`));
 
   const pluginVersion = getInstalledVersion(bundleDir, ".claude-plugin") ?? "";
 
@@ -116,7 +118,7 @@ export function spawnCursorWikiWorker(opts: SpawnOptions): void {
     wikiLog: WIKI_LOG,
     hooksDir: join(HOME, ".cursor", "hooks"),
     promptTemplate: WIKI_PROMPT_TEMPLATE,
-  }));
+  }), { mode: 0o600 });
 
   wikiLog(`${reason}: spawning summary worker for ${sessionId}`);
 
