@@ -45,6 +45,16 @@ describe("localDocPath", () => {
     expect(localDocPath("/abs/path")).toBeNull();
     expect(localDocPath("wiki/")).toBeNull();
   });
+  it("rejects doc_ids that land in a dot folder an agent or git loads by itself", () => {
+    // Doc rows are written by any org member; Claude Code loads every
+    // .claude/rules/**/*.md and reads .claude/agents/*.md as subagents.
+    for (const id of [
+      ".claude/rules/team", "wiki/.claude/rules/x", ".claude/agents/helper", "src/.claude/rules/x",
+      ".cursor/rules/x", ".github/workflows/ci", ".git/hooks/pre-commit", ".hivemind/docs-pull", "./src/a.ts",
+    ]) expect(localDocPath(id), id).toBeNull();
+    expect(localDocPath("src/foo.ts")).toBe("src/foo.ts.hivemind.md");
+    expect(localDocPath("src/a.b/c.ts")).toBe("src/a.b/c.ts.hivemind.md");
+  });
 });
 
 describe("pullDocs", () => {
