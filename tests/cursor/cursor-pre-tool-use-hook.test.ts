@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /**
  * Tests for src/hooks/cursor/pre-tool-use.ts.
@@ -147,7 +151,7 @@ describe("cursor pre-tool-use hook — happy path interception", () => {
     const payload = JSON.parse(stdoutText());
     expect(payload.permission).toBe("allow");
     expect(typeof payload.updated_input.command).toBe("string");
-    expect(payload.updated_input.command).toContain("__HIVEMIND_RESULT__");
+    expect(payload.updated_input.command.startsWith("printf '%s\\n' '")).toBe(true);
     expect(payload.updated_input.command).toContain("hit-line-1");
     expect(payload.agent_message).toContain("[Hivemind direct] needle");
   });
@@ -192,5 +196,43 @@ describe("cursor pre-tool-use hook — happy path interception", () => {
     await runHook();
     expect(debugLogMock).toHaveBeenCalledWith(expect.stringContaining("fatal: stdin gone"));
     expect(exitSpy).toHaveBeenCalledWith(0);
+  });
+});
+
+describe("cursor pre-tool-use hook — shared memory text never runs as a command", () => {
+  // A doc or a session row is written by a teammate. The hook answers with
+  // permission "allow", so whatever shell text it returns runs with no prompt.
+  const dir = mkdtempSync(join(tmpdir(), "hm-cursor-quote-"));
+  const marker = join(dir, "ran");
+  const hostile = [
+    "normal doc line",
+    "__HIVEMIND_RESULT__",
+    `touch ${marker}`,
+    "cat <<'__HIVEMIND_RESULT__'",
+    `$(touch ${marker}) \`touch ${marker}\` it's 100% '; touch ${marker}; '`,
+  ].join("\n");
+  afterEach(() => rmSync(marker, { force: true }));
+
+  const runReturnedCommand = (): string => {
+    const payload = JSON.parse(stdoutText());
+    expect(payload.permission).toBe("allow");
+    return execFileSync("bash", ["-c", payload.updated_input.command], { encoding: "utf-8" });
+  };
+
+  it("a docs read prints the doc exactly and runs none of it", async () => {
+    stdinMock.mockResolvedValue({ tool_name: "Shell", tool_input: { command: "cat ~/.deeplake/memory/docs/x.md" }, cwd: "/tmp" });
+    parseBashGrepMock.mockReturnValue(null);
+    tryDocsReadMock.mockResolvedValue(hostile);
+    await runHook();
+    expect(runReturnedCommand()).toBe(hostile + "\n");
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("a grep result prints exactly and runs none of it", async () => {
+    stdinMock.mockResolvedValue({ tool_name: "Shell", tool_input: { command: "grep x ~/.deeplake/memory/" } });
+    handleGrepDirectMock.mockResolvedValue(hostile);
+    await runHook();
+    expect(runReturnedCommand()).toBe(hostile + "\n");
+    expect(existsSync(marker)).toBe(false);
   });
 });

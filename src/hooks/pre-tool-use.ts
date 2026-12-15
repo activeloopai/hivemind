@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { safeEchoCommand } from "./shared/safe-echo.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { deriveProjectKey } from "../utils/repo-identity.js";
 import { homedir } from "node:os";
@@ -220,10 +221,7 @@ export function buildAllowDecision(command: string, description: string): Claude
  * single argument exactly (a `%` in the body is harmless — it's the argument,
  * not the format).
  */
-export function safeEchoCommand(body: string): string {
-  const escaped = body.replace(/'/g, `'\\''`);
-  return `printf '%s\\n' '${escaped}'`;
-}
+export { safeEchoCommand };
 
 export function extractGrepParams(
   toolName: string,

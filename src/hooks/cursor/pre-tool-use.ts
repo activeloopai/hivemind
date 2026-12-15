@@ -27,6 +27,7 @@
  */
 
 import { readStdin } from "../../utils/stdin.js";
+import { safeEchoCommand } from "../shared/safe-echo.js";
 import { deriveProjectKey } from "../../utils/repo-identity.js";
 import { loadRoutedConfig, isHivemindEnabled } from "../../dir-config.js";
 import { DeeplakeApi } from "../../deeplake-api.js";
@@ -74,7 +75,7 @@ async function main(): Promise<void> {
   const graphBody = tryGraphRead(rewritten, input.cwd ?? process.cwd());
   if (graphBody !== null) {
     log(`graph vfs intercept: ${command.slice(0, 80)}`);
-    const echoCmd = `cat <<'__HIVEMIND_RESULT__'\n${graphBody}\n__HIVEMIND_RESULT__`;
+    const echoCmd = safeEchoCommand(graphBody);
     process.stdout.write(JSON.stringify({
       permission: "allow",
       updated_input: { command: echoCmd },
@@ -112,7 +113,7 @@ async function main(): Promise<void> {
   }
   if (docsBody !== null) {
     log(`docs vfs intercept: ${command.slice(0, 80)}`);
-    const echoCmd = `cat <<'__HIVEMIND_RESULT__'\n${docsBody}\n__HIVEMIND_RESULT__`;
+    const echoCmd = safeEchoCommand(docsBody);
     process.stdout.write(JSON.stringify({
       permission: "allow",
       updated_input: { command: echoCmd },
@@ -133,7 +134,7 @@ async function main(): Promise<void> {
     log(`intercepted ${command.slice(0, 80)} → ${result.length} chars from SQL fast-path`);
     // Replace the original Shell command with `echo <result>` so Cursor's
     // own bash runs a no-op-ish command and the agent sees our SQL answer.
-    const echoCmd = `cat <<'__HIVEMIND_RESULT__'\n${result}\n__HIVEMIND_RESULT__`;
+    const echoCmd = safeEchoCommand(result);
     process.stdout.write(JSON.stringify({
       permission: "allow",
       updated_input: { command: echoCmd },
