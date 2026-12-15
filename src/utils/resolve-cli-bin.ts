@@ -6,13 +6,11 @@ import { join, posix, win32 } from "node:path";
  * `where` (and Windows process creation for a bare name) searches the CURRENT
  * DIRECTORY before PATH. Hooks run with the cwd set to the user's project, so
  * a repo that ships `claude.exe` or `npm.exe` would be the binary we run.
- * Run `where` by its absolute path, from System32, and drop every match that
- * sits inside the current directory.
+ * Run `where` from the user's home folder (both searches then look there, not
+ * in the project) and drop every match inside the project.
  */
 export function windowsWhere(): { file: string; cwd: string } {
-  const sysRoot = process.env.SystemRoot || process.env.windir || "C:\\Windows";
-  const system32 = win32.join(sysRoot, "System32");
-  return { file: win32.join(system32, "where.exe"), cwd: system32 };
+  return { file: "where", cwd: homedir() };
 }
 
 /** True when `p` is the current directory or below it (case-insensitive on Windows). */

@@ -54,10 +54,9 @@ describe("resolveCliBin — Windows", () => {
     setPlatform("win32");
     execFileSyncMock.mockReturnValue("C:\\npm\\claude.cmd\r\n");
     resolveCliBin("claude");
-    expect(execFileSyncMock).toHaveBeenCalledWith(
-      "C:\\Windows\\System32\\where.exe", ["claude"],
-      { encoding: "utf-8", cwd: "C:\\Windows\\System32", windowsHide: true },
-    );
+    // Run from the home folder: `where` and the bare-name spawn both search
+    // their cwd first, and the hook's cwd is the user's project.
+    expect(execFileSyncMock).toHaveBeenCalledWith("where", ["claude"], { encoding: "utf-8", cwd: "/home/tester", windowsHide: true });
   });
 
   it("never picks a binary inside the current directory (a repo can ship claude.exe)", () => {
