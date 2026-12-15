@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { assertValidSkillName, capSkillName, composeDescription, parseFrontmatter, type SkillFrontmatter } from "./skill-writer.js";
+import { assertValidSkillName, capSkillName, composeDescription, parseFrontmatter, renderFrontmatter, type SkillFrontmatter } from "./skill-writer.js";
 import type { InstallLocation } from "./scope-config.js";
 import { entriesForRoot, loadManifest, pruneOrphanedEntries, recordPull, removePullEntry, unlinkSymlinks, type PulledEntry } from "./manifest.js";
 import { detectAgentSkillsRoots } from "./agent-roots.js";
@@ -441,29 +441,6 @@ function parseSourceSessions(v: unknown): string[] {
 /** Same shape as parseSourceSessions but for the `contributors` column. */
 function parseContributors(v: unknown): string[] {
   return parseContributorList(v);
-}
-
-function renderFrontmatter(fm: SkillFrontmatter): string {
-  const lines: string[] = ["---"];
-  lines.push(`name: ${fm.name}`);
-  // Fold the trigger into the host-visible description (see composeDescription).
-  // Because pull re-renders from table columns on every sync, this also
-  // retroactively fixes skills mined before the trigger lived in `description`.
-  lines.push(`description: ${JSON.stringify(composeDescription(fm.description, fm.trigger))}`);
-  if (fm.trigger) lines.push(`trigger: ${JSON.stringify(fm.trigger)}`);
-  if (fm.author) lines.push(`author: ${fm.author}`);
-  lines.push(`source_sessions:`);
-  for (const s of fm.source_sessions) lines.push(`  - ${s}`);
-  if (fm.contributors && fm.contributors.length > 0) {
-    lines.push(`contributors:`);
-    for (const c of fm.contributors) lines.push(`  - ${c}`);
-  }
-  lines.push(`version: ${fm.version}`);
-  lines.push(`created_by_agent: ${fm.created_by_agent}`);
-  lines.push(`created_at: ${fm.created_at}`);
-  lines.push(`updated_at: ${fm.updated_at}`);
-  lines.push("---");
-  return lines.join("\n");
 }
 
 /** Read the frontmatter `author` of an existing local SKILL.md, or null. */

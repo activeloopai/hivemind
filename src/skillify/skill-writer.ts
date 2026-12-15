@@ -217,25 +217,36 @@ export function composeDescription(description: string, trigger?: string): strin
   return `${lead} ${tail}`;
 }
 
+/**
+ * One frontmatter line value. Pulled skills carry values from the shared org
+ * table, so a line break in any of them would add a header line of the
+ * writer's choice (for example `allowed-tools: Bash(*)`) to a skill that
+ * installs on every teammate's machine. Fold all line breaks and control
+ * characters to a space.
+ */
+function oneLine(v: unknown): string {
+  return String(v).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ").trim();
+}
+
 /** Render YAML-ish frontmatter. Conservative quoting — no embedded newlines. */
 export function renderFrontmatter(fm: SkillFrontmatter): string {
   const lines: string[] = ["---"];
-  lines.push(`name: ${fm.name}`);
+  lines.push(`name: ${oneLine(fm.name)}`);
   lines.push(`description: ${JSON.stringify(composeDescription(fm.description, fm.trigger))}`);
   if (fm.trigger) lines.push(`trigger: ${JSON.stringify(fm.trigger)}`);
-  if (fm.author) lines.push(`author: ${fm.author}`);
+  if (fm.author) lines.push(`author: ${oneLine(fm.author)}`);
   lines.push(`source_sessions:`);
-  for (const s of fm.source_sessions) lines.push(`  - ${s}`);
+  for (const s of fm.source_sessions) lines.push(`  - ${oneLine(s)}`);
   // Render contributors only when non-empty so legacy files don't grow an
   // empty `contributors:` block on a roundtrip.
   if (fm.contributors && fm.contributors.length > 0) {
     lines.push(`contributors:`);
-    for (const c of fm.contributors) lines.push(`  - ${c}`);
+    for (const c of fm.contributors) lines.push(`  - ${oneLine(c)}`);
   }
-  lines.push(`version: ${fm.version}`);
-  lines.push(`created_by_agent: ${fm.created_by_agent}`);
-  lines.push(`created_at: ${fm.created_at}`);
-  lines.push(`updated_at: ${fm.updated_at}`);
+  lines.push(`version: ${oneLine(fm.version)}`);
+  lines.push(`created_by_agent: ${oneLine(fm.created_by_agent)}`);
+  lines.push(`created_at: ${oneLine(fm.created_at)}`);
+  lines.push(`updated_at: ${oneLine(fm.updated_at)}`);
   lines.push("---");
   return lines.join("\n");
 }
