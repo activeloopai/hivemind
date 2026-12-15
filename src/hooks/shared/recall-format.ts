@@ -150,9 +150,14 @@ export function formatRecallContext(input: FormatRecallInput): string {
   const author = (hit.author || "").trim();
   if (!author) return "";
 
-  const who = author === currentUser ? "you" : author;
+  // `author` and `project` are row text any org member writes, and the meta
+  // line sits OUTSIDE the quoted untrusted frame: keep only name characters.
+  // A value that is not a plain name is not shown at all.
+  const isName = (s: string) => /^[A-Za-z0-9._@+\/-]{1,64}$/.test(s);
+  const who = author === currentUser ? "you" : isName(author) ? author : "a teammate";
   const when = relativeDay(hit.lastUpdate, now);
-  const meta = [who, when, hit.project].filter(Boolean).join(" · ");
+  const project = (hit.project || "").trim();
+  const meta = [who, when, isName(project) ? project : ""].filter(Boolean).join(" · ");
   // Prefer the verbatim fact sections of the full summary over the gist
   // description so exact identifiers / values / decisions actually reach the
   // model (the whole point of recall); fall back to description for legacy rows.
