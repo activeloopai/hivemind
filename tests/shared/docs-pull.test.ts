@@ -55,6 +55,12 @@ describe("localDocPath", () => {
     expect(localDocPath("src/foo.ts")).toBe("src/foo.ts.hivemind.md");
     expect(localDocPath("src/a.b/c.ts")).toBe("src/a.b/c.ts.hivemind.md");
   });
+  it("rejects Windows separators, drives, streams and NUL (x\\..\\.claude resolves into .claude on Windows)", () => {
+    for (const id of [
+      "x\\..\\.claude\\rules\\evil", "wiki/x\\..\\.cursor\\rules\\evil", "src\\a.ts",
+      "C:/x", "c:x", "src/a.ts:stream", "src/a\0.ts",
+    ]) expect(localDocPath(id), JSON.stringify(id)).toBeNull();
+  });
 });
 
 describe("pullDocs", () => {
