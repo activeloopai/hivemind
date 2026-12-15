@@ -18,7 +18,7 @@
  */
 
 import {
-  existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, rmSync,
+  existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, linkSync,
   lstatSync, readlinkSync, symlinkSync, unlinkSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -763,6 +763,21 @@ export async function runPull(opts: PullOptions): Promise<PullSummary> {
 
     const remoteVersion = Number(row.version ?? 1);
     const localVersion = readLocalVersion(skillFile);
+    // Rows are written by any org member, and `author`/`contributors` are
+    // plain row text. A SKILL.md that pull did not write and that carries no
+    // version is the user's own hand-written skill: never replace it.
+    const slotManaged = entriesForRoot(loadManifest(), opts.install, root).some(e => e.dirName === dirName);
+    // A read, not an existence check: nothing here races a later write.
+    const slotHasFile = (() => { try { readFileSync(skillFile); return true; } catch { return false; } })();
+    if (slotHasFile && !slotManaged && localVersion === null && !(opts.force ?? false)) {
+      summary.entries.push({
+        name, remoteVersion, localVersion: null,
+        action: "skipped", destination: `${skillFile} (a skill hivemind did not write — kept)`,
+        author, sourceAgent: String(row.source_agent ?? ""),
+      });
+      summary.skipped++;
+      continue;
+    }
     // The slot holds the user's own chain, and this row is a survivor by
     // another author that merged it: the versions are from different chains,
     // so the slot is replaced (the old file stays as SKILL.md.bak).
@@ -777,15 +792,24 @@ export async function runPull(opts: PullOptions): Promise<PullSummary> {
     // The user's own locally-mined skill in this slot is theirs, not pull's:
     // update it to the newer version, but never record it, so `unpull`
     // cannot delete it. A survivor by another author is pull-managed.
-    const unmanagedLocal = own && author === opts.selfAuthor && localVersion !== null
-      && !entriesForRoot(loadManifest(), opts.install, root).some(e => e.dirName === dirName);
+    // The same holds for a slot pull replaces for a merged chain: what was
+    // there is the user's, so `unpull` must never delete the folder.
+    const unmanagedLocal = own && slotHasFile && !slotManaged;
 
     let manifestError: string | undefined;
     if (action === "wrote") {
       mkdirSync(skillDir, { recursive: true });
       // Backup any existing capped file before overwriting.
-      if (existsSync(skillFile)) {
-        try { renameSync(skillFile, `${skillFile}.bak`); } catch { /* best effort */ }
+      if (slotHasFile) {
+        if (slotManaged) {
+          try { renameSync(skillFile, `${skillFile}.bak`); } catch { /* best effort */ }
+        } else {
+          // Never overwrite an earlier backup of a file pull did not write:
+          // linkSync fails on an existing name, so no check races the write.
+          for (const bak of [`${skillFile}.bak`, `${skillFile}.bak-${Date.now()}`]) {
+            try { linkSync(skillFile, bak); unlinkSync(skillFile); break; } catch { /* name taken */ }
+          }
+        }
       }
       // Preserve the stale copy's content whenever it is NOT older than the
       // remote row (equal version = possible un-versioned local edits) and

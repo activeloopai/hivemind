@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 /**
  * Source-level tests for src/hooks/session-start-setup.ts. This hook
@@ -348,7 +348,7 @@ describe("session-start-setup hook — .hivemind collect:false", () => {
   it("falls back to process.cwd() when stdin has no cwd", async () => {
     stdinMock.mockResolvedValue({ session_id: "sid-1" });
     await runHook();
-    const workers = spawnDetachedMock.mock.calls.map(([p]) => String(p).split("/").pop());
+    const workers = spawnDetachedMock.mock.calls.map(([p]) => basename(String(p)));
     expect(workers).toEqual(["graph-deps-worker.js", "recall-sync-worker.js"]);
   });
 });

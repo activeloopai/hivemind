@@ -49,6 +49,7 @@ import { log as _log } from "../../utils/debug.js";
 import { isDirectRun } from "../../utils/direct-run.js";
 import { isSafe, touchesMemory, rewritePaths } from "../memory-path-utils.js";
 import { armSkillOptOnSkillUse } from "../shared/skillopt-hook.js";
+import { safeEchoCommand } from "../shared/safe-echo.js";
 
 export { isSafe, touchesMemory, rewritePaths };
 
@@ -442,9 +443,8 @@ export async function processCodexPreToolUse(
     if (proc.status === 0 || (proc.stdout && proc.stdout.trim())) {
       const output = (proc.stdout?.trim() ?? "") || "(done)";
       if (isWriteRedirect) {
-        // Rewrite the host command to echo the VFS result. POSIX single-quote
-        // escaping so arbitrary output can't break out of the quotes.
-        const replacementCommand = `printf '%s\\n' '${output.replace(/'/g, `'\\''`)}'`;
+        // Rewrite the host command to echo the VFS result (proofs/lean/Hivemind/Shell.lean).
+        const replacementCommand = safeEchoCommand(output);
         return { action: "allow", output, replacementCommand, rewrittenCommand: rewritten };
       }
       // Non-write command handled by the VFS shell: block so the host never runs

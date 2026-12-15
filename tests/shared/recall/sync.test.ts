@@ -151,13 +151,15 @@ describe("syncRecallCache", () => {
   it("writes cache files owner-only", async () => {
     await syncRecallCache({ ...key, query: fakeTable([row(1)]).query, userName: "me", root, now: T0 });
     const mode = statSync(join(cacheDir(key, root), "store.json")).mode & 0o777;
-    expect(mode).toBe(0o600);
+    // Windows has no POSIX mode bits: Node reports 0o666 for every writable
+    // file, and access is governed by the per-user profile ACL instead.
+    if (process.platform !== "win32") expect(mode).toBe(0o600);
   });
 });
 
 describe("cache helpers", () => {
   it("cacheDir sanitizes ids so they can't escape the root", () => {
-    expect(cacheDir({ orgId: "../x", workspaceId: "..", table: "a/b" }, "/r")).toBe("/r/.._x/_/a_b");
+    expect(cacheDir({ orgId: "../x", workspaceId: "..", table: "a/b" }, "/r")).toBe(join("/r", ".._x", "_", "a_b"));
   });
 
   it("condenseSummary keeps only recall sections and drops 'none'", () => {

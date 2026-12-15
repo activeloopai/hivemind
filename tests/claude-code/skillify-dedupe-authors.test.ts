@@ -357,7 +357,8 @@ describe("pull: chains after a cross-author merge", () => {
     expect(readdirSync(globalRoot())).toEqual(["deploy"]);
     expect(readFileSync(join(globalRoot(), "deploy", "SKILL.md"), "utf-8")).toContain("survivor body");
     expect(readFileSync(join(globalRoot(), "deploy", "SKILL.md.bak"), "utf-8")).toContain("my old body");
-    expect(loadManifest().entries.map(e => [e.dirName, e.author])).toEqual([["deploy", "bob"]]);
+    // The slot held my own skill, so it is never recorded: `unpull` must not delete it.
+    expect(loadManifest().entries.map(e => [e.dirName, e.author])).toEqual([]);
   });
 
   it("retires the pulled copy of a retired chain to SKILL.md.bak", async () => {
@@ -387,7 +388,8 @@ describe("pull: chains after a cross-author merge", () => {
     expect(readFileSync(join(globalRoot(), "deploy", "SKILL.md"), "utf-8")).toContain("survivor body");
     expect(readFileSync(join(globalRoot(), "deploy", "SKILL.md.bak"), "utf-8")).toContain("my old body");
     expect(readdirSync(join(globalRoot(), "deploy--bob"))).toEqual(["SKILL.md.bak"]);
-    expect(loadManifest().entries.map(e => [e.dirName, e.author])).toEqual([["deploy", "bob"]]);
+    // The slot held my own skill, so it is never recorded: `unpull` must not delete it.
+    expect(loadManifest().entries.map(e => [e.dirName, e.author])).toEqual([]);
   });
 
   it("a second pull leaves the retired .bak copies alone", async () => {

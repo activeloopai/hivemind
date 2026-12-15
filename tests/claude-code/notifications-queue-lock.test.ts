@@ -84,6 +84,9 @@ describe("withQueueLock — give up after MAX retries (degrades to unlocked)", (
     const fd = openSync(lockFile, "wx", 0o600);
     closeSync(fd);
     // mtime is "now" → not stale → every attempt hits EEXIST → exhausts retries.
+    // The stale window must outlast the retries: Windows timers tick in ~15 ms
+    // steps, so 5 sleeps there take ~80 ms and a 50 ms window would reclaim it.
+    _setLockTimingForTesting({ retryMax: 5, retryBaseMs: 1, staleMs: 60_000 });
 
     await enqueueNotification({
       id: "test-giveup",

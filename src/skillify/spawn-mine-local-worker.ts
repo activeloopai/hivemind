@@ -28,6 +28,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOCAL_MANIFEST_PATH, LOCAL_MINE_LOCK_PATH } from "./local-manifest.js";
+import { isInsideCwd, windowsWhere } from "../utils/resolve-cli-bin.js";
 
 const HOME = homedir();
 const HIVEMIND_DIR = join(HOME, ".claude", "hivemind");
@@ -81,15 +82,16 @@ export function findHivemindLauncher(): HivemindLauncher | null {
     // `which` is Unix-only; Windows uses `where`. The bundled-cli path above
     // is the common case, so this fallback rarely runs — but when it does it
     // must resolve `hivemind` on the host platform.
-    const lookup = process.platform === "win32" ? "where" : "which";
-    const out = execFileSync(lookup, ["hivemind"], {
+    const where = process.platform === "win32" ? windowsWhere() : null;
+    const out = execFileSync(where ? where.file : "which", ["hivemind"], {
       encoding: "utf-8",
+      ...(where ? { cwd: where.cwd } : {}),
       stdio: ["ignore", "pipe", "ignore"],
       // CREATE_NO_WINDOW: same reason as resolveCliBin — this runs from a
       // detached worker with no console to inherit. No-op on POSIX.
       windowsHide: true,
     });
-    const bin = out.trim();
+    const bin = out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !(where && isInsideCwd(l)))[0] ?? "";
     return bin ? { kind: "bin", path: bin } : null;
   } catch {
     return null;

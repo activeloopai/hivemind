@@ -216,7 +216,7 @@ describe("processPreToolUse: docs VFS routing", () => {
     );
     expect(handleDocsVfsFn).toHaveBeenCalledWith("index.md", expect.any(Function), "hivemind_docs", expect.anything());
     // Read must get a file_path-shaped decision (cache file), not a real command.
-    expect(d?.file_path).toContain("docs/index.md");
+    expect(d?.file_path).toContain(join("docs", "index.md"));
     expect(d?.command).toBe("");
   });
 

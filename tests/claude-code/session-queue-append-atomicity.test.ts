@@ -16,6 +16,8 @@ const realFs = await vi.importActual<typeof import("node:fs")>("node:fs");
 
 /** Installed by each test to hijack writeSync; null = pass through. */
 let writeHook: ((fd: number, buf: Buffer, off: number, len: number) => number) | null = null;
+/** Installed by a test to hijack ftruncateSync; null = pass through. */
+let ftruncateHook: ((fd: number, len?: number) => void) | null = null;
 
 vi.mock("node:fs", async () => {
   const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
@@ -23,6 +25,8 @@ vi.mock("node:fs", async () => {
     ...actual,
     writeSync: (fd: number, buf: Buffer, off: number, len: number) =>
       writeHook ? writeHook(fd, buf, off, len) : (actual.writeSync as any)(fd, buf, off, len),
+    ftruncateSync: (fd: number, len?: number) =>
+      ftruncateHook ? ftruncateHook(fd, len) : actual.ftruncateSync(fd, len),
   };
 });
 
@@ -50,10 +54,12 @@ let queueDir: string;
 beforeEach(() => {
   queueDir = mkdtempSync(join(tmpdir(), "queue-atomicity-"));
   writeHook = null;
+  ftruncateHook = null;
 });
 
 afterEach(() => {
   writeHook = null;
+  ftruncateHook = null;
 });
 
 describe("appendQueuedSessionRows failure paths", () => {
@@ -69,6 +75,31 @@ describe("appendQueuedSessionRows failure paths", () => {
     const result = appendQueuedSessionRows([makeRow("s1", 1), makeRow("s1", 2)], queueDir);
 
     expect(result.appended).toBe(false);
+    expect(readFileSync(queuePath, "utf-8")).toBe(before);
+  });
+
+  it("rolls back through a read-write descriptor when the append descriptor cannot truncate (Windows)", () => {
+    const queuePath = appendQueuedSessionRows([makeRow("s1", 0)], queueDir).queuePath;
+    const before = readFileSync(queuePath, "utf-8");
+
+    writeHook = (fd, buf, off, len) => {
+      (realFs.writeSync as any)(fd, buf, off, Math.floor(len / 2));
+      throw new Error("ENOSPC: no space left on device");
+    };
+    // Windows opens "a+" with append-only access: SetEndOfFile on it is EPERM.
+    let appendFd: number | null = null;
+    ftruncateHook = (fd, len) => {
+      if (appendFd === null) {
+        appendFd = fd;
+        throw Object.assign(new Error("EPERM: operation not permitted, ftruncate"), { code: "EPERM" });
+      }
+      expect(fd).not.toBe(appendFd);
+      realFs.ftruncateSync(fd, len);
+    };
+    const result = appendQueuedSessionRows([makeRow("s1", 1), makeRow("s1", 2)], queueDir);
+
+    expect(result.appended).toBe(false);
+    expect(appendFd).not.toBeNull();
     expect(readFileSync(queuePath, "utf-8")).toBe(before);
   });
 

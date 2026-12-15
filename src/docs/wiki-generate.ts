@@ -26,8 +26,8 @@
  */
 
 import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { buildAnchor } from "./anchors.js";
+import { repoFilePath } from "../utils/repo-path.js";
 import { selectTargets } from "./generate.js";
 import { runPool } from "./pool.js";
 import { upsertDoc } from "./write.js";
@@ -323,8 +323,10 @@ export function wikiGroupEligible(files: string[], repoRoot: string, minFiles = 
   let total = 0;
   let present = 0;
   for (const f of files) {
+    const file = repoFilePath(repoRoot, f);
+    if (file === null) continue;
     try {
-      total += statSync(join(repoRoot, f)).size;
+      total += statSync(file).size;
       present++;
     } catch {
       // unreadable/missing file: contributes nothing, same as the in-run gate
@@ -356,8 +358,10 @@ export async function generateWikiPages(args: WikiGenArgs): Promise<WikiReport> 
     // the prompt but stay in the mechanical index.
     const sources: WikiFileSource[] = [];
     for (const file of group.files) {
+      const abs = repoFilePath(args.repoRoot, file);
+      if (abs === null) continue;
       try {
-        sources.push({ file, content: readFileSync(join(args.repoRoot, file), "utf-8") });
+        sources.push({ file, content: readFileSync(abs, "utf-8") });
       } catch {
         // unreadable (deleted between snapshot and now, permissions) — skip source
       }
