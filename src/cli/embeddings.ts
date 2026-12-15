@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { HOME, ensureDir, log, pkgRoot, symlinkForce, warn, writeJson } from "./util.js";
-import { pidPathFor, socketPathFor } from "../embeddings/protocol.js";
+import { ownedByCurrentUser, pidPathFor, socketPathFor } from "../embeddings/protocol.js";
 import { getEmbeddingsEnabled, setEmbeddingsEnabled } from "../user-config.js";
 import { ensureGraphDeps } from "./graph-deps.js";
 
@@ -270,7 +270,13 @@ export function killEmbedDaemon(socketDir?: string): void {
     pid = Number.parseInt(readFileSync(pidPath, "utf-8").trim(), 10);
   } catch { /* no pidfile */ }
 
-  if (pid !== null && Number.isFinite(pid) && _isDaemonAliveOnSocket(sockPath)) {
+  // Another local user can create these /tmp paths first: a pid file or a
+  // socket they own must never pick the process we SIGTERM.
+  const foreign = (p: string) => existsSync(p) && !ownedByCurrentUser(p);
+  if (pid !== null && (foreign(pidPath) || foreign(sockPath))) {
+    log(`  Embeddings     pidfile or socket owned by another user — skipping SIGTERM on pid ${pid}`);
+    return;
+  } else if (pid !== null && Number.isFinite(pid) && _isDaemonAliveOnSocket(sockPath)) {
     try { process.kill(pid, "SIGTERM"); } catch { /* already dead */ }
   } else if (pid !== null) {
     // Pidfile present but socket isn't live — daemon crashed; the PID

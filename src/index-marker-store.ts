@@ -7,12 +7,14 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 
 const INDEX_MARKER_TTL_MS = Number(process.env.HIVEMIND_INDEX_MARKER_TTL_MS ?? 6 * 60 * 60_000);
 
 export function getIndexMarkerDir(): string {
-  return process.env.HIVEMIND_INDEX_MARKER_DIR ?? join(tmpdir(), "hivemind-deeplake-indexes");
+  // Under the user's own ~/.deeplake, not a shared /tmp folder: another local
+  // user could create that folder first and plant symlinks the markers follow.
+  return process.env.HIVEMIND_INDEX_MARKER_DIR ?? join(homedir(), ".deeplake", "index-markers");
 }
 
 export function buildIndexMarkerPath(workspaceId: string, orgId: string, table: string, suffix: string): string {
@@ -33,6 +35,6 @@ export function hasFreshIndexMarker(markerPath: string): boolean {
 }
 
 export function writeIndexMarker(markerPath: string): void {
-  mkdirSync(getIndexMarkerDir(), { recursive: true });
+  mkdirSync(getIndexMarkerDir(), { recursive: true, mode: 0o700 });
   writeFileSync(markerPath, JSON.stringify({ updatedAt: new Date().toISOString() }), "utf-8");
 }

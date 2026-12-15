@@ -1281,8 +1281,10 @@ function spawnPiSkillifyWorker(creds: Creds, sessionId: string, cwd: string): vo
   // back-to-back spawns where a worker is in flight cost only one extra
   // node cold-start (~50ms) before the worker self-skips on the lock.
 
-  const tmpDir = join(tmpdir(), `deeplake-skillify-${projectKey}-${Date.now()}`);
-  try { mkdirSync(tmpDir, { recursive: true, mode: 0o700 }); }
+  // A NEW 0700 dir with a random name (it holds the token): a predictable name
+  // could be created first by another local user.
+  let tmpDir: string;
+  try { tmpDir = mkdtempSync(join(tmpdir(), `deeplake-skillify-${projectKey}-`)); }
   catch (e: any) { logHm(`spawnPiSkillifyWorker: mkdir failed: ${e?.message ?? e}`); return; }
   const configPath = join(tmpDir, "config.json");
 
