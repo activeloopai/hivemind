@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { finalizeSummary, releaseLock, readState } from "../summary-state.js";
 import { readSessionEventCache } from "../session-event-cache.js";
 import { buildSessionPath } from "../../utils/session-path.js";
-import { cleanSummaryReply, inlineBudget, inlineSummaryPrompt, makeAgentJail, noToolSummaryInvocation, trustedSessionPath } from "../shared/summary-agent.js";
+import { cleanSummaryReply, placeSummaryReply, readTextOrNull, inlineBudget, inlineSummaryPrompt, makeAgentJail, noToolSummaryInvocation, trustedSessionPath } from "../shared/summary-agent.js";
 import { capLinesByBytes, markSummaryUnwritten, newRowsFromWindow, stampOffset, summaryWasWritten, WIKI_FALLBACK_MAX_ROWS, WIKI_JSONL_MAX_BYTES } from "../wiki-offset.js";
 import { redactSecrets } from "../shared/redact.js";
 import { uploadSummary } from "../upload-summary.js";
@@ -271,7 +271,7 @@ async function main(): Promise<void> {
       .replace(/__PREV_OFFSET__/g, String(prevOffset))
       .replace(/__JSONL_LINES__/g, String(jsonlLines))
       .replace(/__JSONL_SERVER_PATH__/g, jsonlServerPath);
-    const existingForPrompt = prevOffset > 0 && existsSync(tmpSummary) ? readFileSync(tmpSummary, "utf-8") : null;
+    const existingForPrompt = prevOffset > 0 ? readTextOrNull(tmpSummary) : null;
     const { prompt, dropped: inlineDropped } = inlineSummaryPrompt(filledPrompt, kept, existingForPrompt, inlineBudget("hermes"));
     if (inlineDropped > 0) wlog(`prompt budget: summarizing newest ${kept.length - inlineDropped} rows, skipping ${inlineDropped} older rows`);
 
@@ -295,7 +295,7 @@ async function main(): Promise<void> {
         env: { ...process.env, HIVEMIND_WIKI_WORKER: "1", HIVEMIND_CAPTURE: "false" },
       });
       const reply = cleanSummaryReply(String(out ?? ""));
-      if (reply) writeFileSync(tmpSummary, reply);
+      if (reply) placeSummaryReply(tmpSummary, reply);
       execSucceeded = true;
       wlog("hermes -z exited (code 0)");
     } catch (e: any) {

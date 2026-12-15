@@ -8,7 +8,7 @@
  * file or read the user's files.
  */
 
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import {
@@ -85,6 +85,22 @@ export function cleanSummaryReply(reply: string): string {
   const start = text.search(/^# Session/m);
   if (start > 0) text = text.slice(start);
   return text.trim() ? `${text.trim()}\n` : "";
+}
+
+/** The file's text, or null when it cannot be read (no existence check first). */
+export function readTextOrNull(path: string): string | null {
+  try { return readFileSync(path, "utf-8"); } catch { return null; }
+}
+
+/**
+ * Put the agent's reply where the summary file is expected: write a fresh
+ * file, then rename it over the summary, so no write follows a check of
+ * the summary path.
+ */
+export function placeSummaryReply(summaryPath: string, reply: string): void {
+  const fresh = `${summaryPath}.reply-${randomBytes(4).toString("hex")}`;
+  writeFileSync(fresh, reply);
+  renameSync(fresh, summaryPath);
 }
 
 /**
