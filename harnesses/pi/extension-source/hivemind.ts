@@ -1533,9 +1533,16 @@ function piMaybeAutoMineLocal(): boolean {
         // per line. Mirror src/utils/resolve-cli-bin.ts: prefer a real .exe,
         // then a .cmd/.bat shim, else the first match — an extensionless shim
         // is not directly runnable on Windows.
+        // `where` and a bare-name spawn search the CURRENT DIRECTORY first, and
+        // the cwd is the user's project: run it from the home folder and drop
+        // matches inside the project (a repo could ship hivemind.exe).
         const isWin = process.platform === "win32";
-        const out = execFileSync(isWin ? "where" : "which", ["hivemind"], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
-        const matches = String(out).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        const out = isWin
+          ? execFileSync("where", ["hivemind"], { encoding: "utf-8", cwd: homedir(), stdio: ["ignore", "pipe", "ignore"], windowsHide: true })
+          : execFileSync("which", ["hivemind"], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+        const cwdLower = process.cwd().toLowerCase().replace(/[\\/]+$/, "");
+        const matches = String(out).split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+          .filter((m) => !isWin || !(m.toLowerCase() === cwdLower || m.toLowerCase().startsWith(cwdLower + "\\")));
         const bin = !isWin
           ? (matches[0] ?? "")
           : (matches.find((m) => m.toLowerCase().endsWith(".exe"))

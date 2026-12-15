@@ -592,8 +592,10 @@ function detectOpenclawGateAgent(): GateAgent | null {
     try {
       // `which` is Unix-only; Windows needs `where`. Without this the gate
       // detection throws on every candidate and reports "no agent found".
+      // A bare `where` is searched for in the CURRENT DIRECTORY first on
+      // Windows: run it from the home folder, not the gateway's cwd.
       const lookup = process.platform === "win32" ? "where" : "which";
-      realExecFileSync(lookup, [bin], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+      realExecFileSync(lookup, [bin], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, ...(process.platform === "win32" ? { cwd: homedir() } : {}) });
       return agent;
     } catch { /* not on PATH, try next */ }
   }
