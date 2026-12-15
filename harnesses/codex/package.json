@@ -1,6 +1,6 @@
 {
   "name": "hivemind-codex",
-  "version": "0.7.174",
+  "version": "0.7.175",
   "description": "Cloud-backed persistent shared memory for OpenAI Codex CLI powered by Deeplake",
   "type": "module"
 }
