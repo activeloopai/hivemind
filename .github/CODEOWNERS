@@ -1,0 +1,17 @@
+# Changes to these paths need a review from a code owner (once the main
+# branch ruleset requires code-owner review). They hold code that runs on a
+# user's machine at install or hook time, handles credentials, or controls
+# CI and release.
+
+/src/hooks/                  @efenocchi @kaghni @khustup2
+/src/cli/install-*.ts        @efenocchi @kaghni @khustup2
+/src/cli/update.ts           @efenocchi @kaghni @khustup2
+/src/commands/auth.ts        @efenocchi @kaghni @khustup2
+/src/config.ts               @efenocchi @kaghni @khustup2
+/src/skillify/               @efenocchi @kaghni @khustup2
+/src/docs/                   @efenocchi @kaghni @khustup2
+/harnesses/                  @efenocchi @kaghni @khustup2
+/scripts/                    @efenocchi @kaghni @khustup2
+/.github/                    @efenocchi @kaghni @khustup2
+/package.json                @efenocchi @kaghni @khustup2
+/package-lock.json           @efenocchi @kaghni @khustup2
