@@ -10,7 +10,7 @@ sudo createhomedir -c -u "$user" >/dev/null 2>&1 || sudo mkdir -p "/Users/$user"
 sudo cp -R "$in" "/Users/$user/in"
 sudo chown -R "$user" "/Users/$user"
 node_dir=""
-[ "$mode" = "upgrade" ] && node_dir=$(dirname "$(command -v node)")
+[ "$mode" = "upgrade" ] && node_dir="${E2E_NODE_DIR:-$(dirname "$(command -v node)")}"
 script=run-posix.sh
 [ "$mode" = "upgrade" ] && script=run-upgrade-posix.sh
 sudo -u "$user" -H env -i HOME="/Users/$user" USER="$user" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin \

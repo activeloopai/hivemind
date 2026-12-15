@@ -11,7 +11,7 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -47,16 +47,37 @@ function run(cmd, cmdArgs, opts = {}) {
   execFileSync(cmd, cmdArgs, { stdio: "inherit", cwd: root, ...opts });
 }
 
-function packFiles() {
-  const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
-    cwd: root,
-    encoding: "utf8",
-    shell: process.platform === "win32",
-    env: { ...process.env, npm_config_ignore_scripts: "true" },
-  });
-  // Lifecycle output (seen under root in a container) can precede the JSON.
-  const json = out.slice(out.search(/^\[/m));
-  return JSON.parse(json)[0].files.map((f) => f.path).sort();
+// What `npm pack` would publish: the package.json "files" entries plus the
+// files npm always adds. (npm pack --dry-run itself runs the prepare build and
+// mixes its output into the JSON, so it is not used.)
+export function packFiles(dir = root) {
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const out = new Set(["package.json"]);
+  for (const name of readdirSync(dir)) {
+    if (/^(readme|license|licence)(\..*)?$/i.test(name)) out.add(name);
+  }
+  const walk = (rel) => {
+    const full = join(dir, rel);
+    const st = statSync(full, { throwIfNoEntry: false });
+    if (!st) return;
+    if (st.isDirectory()) {
+      for (const name of readdirSync(full)) {
+        if (name === "node_modules" || name === ".DS_Store" || name === ".git" || name.endsWith(".map")) continue;
+        walk(`${rel}/${name}`);
+      }
+    } else {
+      out.add(rel);
+    }
+  };
+  for (const entry of pkg.files ?? []) walk(entry.replace(/\/+$/, ""));
+  // Like npm: a nested package.json brings its README and LICENSE.
+  for (const rel of [...out].filter((f) => f.endsWith("/package.json"))) {
+    const sub = rel.slice(0, -"/package.json".length);
+    for (const name of readdirSync(join(dir, sub))) {
+      if (/^(readme|license|licence)(\..*)?$/i.test(name)) out.add(`${sub}/${name}`);
+    }
+  }
+  return [...out].sort();
 }
 
 function buildPayload(files) {
