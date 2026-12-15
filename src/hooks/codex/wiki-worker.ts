@@ -9,7 +9,7 @@
 
 import { readFileSync, writeFileSync, existsSync, statSync, utimesSync, appendFileSync, mkdirSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { cleanSummaryReply, inlineBudget, inlineSummaryPrompt, makeAgentJail, noToolSummaryInvocation, trustedSessionPath } from "../shared/summary-agent.js";
+import { cleanSummaryReply, placeSummaryReply, readTextOrNull, inlineBudget, inlineSummaryPrompt, makeAgentJail, noToolSummaryInvocation, trustedSessionPath } from "../shared/summary-agent.js";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { finalizeSummary, releaseLock, readState } from "../summary-state.js";
@@ -233,7 +233,7 @@ async function main(): Promise<void> {
       .replace(/__PREV_OFFSET__/g, String(prevOffset))
       .replace(/__JSONL_LINES__/g, String(jsonlLines))
       .replace(/__JSONL_SERVER_PATH__/g, jsonlServerPath);
-    const existingForPrompt = prevOffset > 0 && existsSync(tmpSummary) ? readFileSync(tmpSummary, "utf-8") : null;
+    const existingForPrompt = prevOffset > 0 ? readTextOrNull(tmpSummary) : null;
     const { prompt, dropped: inlineDropped } = inlineSummaryPrompt(filledPrompt, kept, existingForPrompt, inlineBudget("codex"));
     if (inlineDropped > 0) wlog(`prompt budget: summarizing newest ${kept.length - inlineDropped} rows, skipping ${inlineDropped} older rows`);
 
@@ -254,8 +254,8 @@ async function main(): Promise<void> {
         maxBuffer: 64 * 1024 * 1024,
         env: { ...process.env, HIVEMIND_WIKI_WORKER: "1", HIVEMIND_CAPTURE: "false" },
       });
-      const reply = cleanSummaryReply(existsSync(replyFile) ? readFileSync(replyFile, "utf-8") : "");
-      if (reply) writeFileSync(tmpSummary, reply);
+      const reply = cleanSummaryReply(readTextOrNull(replyFile) ?? "");
+      if (reply) placeSummaryReply(tmpSummary, reply);
       execSucceeded = true;
       wlog("codex exec exited (code 0)");
     } catch (e: any) {
