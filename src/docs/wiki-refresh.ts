@@ -24,7 +24,7 @@
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { repoFilePath } from "../utils/repo-path.js";
 import { commitRefresh, readRefreshMeta, releaseClaim, tryClaimTurn } from "./meta.js";
 import { gateDocEdit } from "./gate.js";
 import { buildUpdatePrompt, updateWikiPage, DEFAULT_WIKI_MAX_CHANGED_LINES, NO_CHANGE } from "./wiki-update.js";
@@ -167,7 +167,8 @@ export async function runLocalWikiRefresh(args: LocalWikiRefreshArgs): Promise<{
     const touched = group.files.filter((f) => changed.has(f));
     if (touched.length === 0) continue;
     const localFile = `${group.key}.wiki.hivemind.md`; // matches localDocPath's wiki namespace
-    const abs = join(args.repoRoot, localFile);
+    const abs = repoFilePath(args.repoRoot, localFile);
+    if (abs === null) continue;
     if (!existsSync(abs)) {
       outcomes.push({ file: localFile, action: "not-materialized", reasons: ["run `hivemind docs pull` first"] });
       continue;
