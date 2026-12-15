@@ -75,6 +75,12 @@ export default defineConfig({
       // on the new code without having to first bring the whole
       // (~500-file) codebase up to 80%.
       thresholds: {
+        // Standalone executable. The default IO seams (download through a child
+        // of the executable, PowerShell PATH edit, delete-after-exit) are
+        // exercised by tests/e2e-standalone on every platform, not here.
+        "src/utils/runtime.ts": { statements: 95, branches: 95, functions: 95, lines: 95 },
+        "src/cli/standalone.ts": { statements: 80, branches: 75, functions: 60, lines: 80 },
+        "src/cli/native-packs.ts": { statements: 80, branches: 60, functions: 50, lines: 80 },
         // Local proactive recall (no embeddings). The pure core (tokenizer,
         // BM25 index, policy, sync) is locked high; the cache / hook-runner
         // glue has best-effort fs branches, so it sits a notch lower.

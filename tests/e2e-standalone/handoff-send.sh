@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Operator side of the E2E token handoff (see handoff-receive.sh). Run it on a
+# machine that holds the test token, after dispatching the standalone workflow
+# with e2e=true:
+#
+#   E2E_TOKEN=... handoff-send.sh <run-id> <installer-dir>
+#
+# It waits for each E2E job's public key, encrypts the token to it, and pushes
+# the ciphertexts plus the installers to test to the e2e-handoff branch.
+# Delete that branch when the run is done: git push origin --delete e2e-handoff
+set -euo pipefail
+run="$1"; installers="$2"
+repo="${GITHUB_REPOSITORY:-activeloopai/hivemind}"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+want=$(gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" -q '[.jobs[] | select(.name | startswith("e2e"))] | length')
+echo "waiting for $want public keys"
+for _ in $(seq 1 120); do
+    gh api "repos/$repo/actions/runs/$run/artifacts?per_page=100" -q '.artifacts[] | select(.name | startswith("e2e-pubkey-")) | "\(.id) \(.name)"' > "$work/list"
+    [ "$(wc -l < "$work/list")" -ge "$want" ] && break
+    sleep 15
+done
+git clone -q --depth 1 "https://github.com/$repo.git" "$work/repo"
+cd "$work/repo"
+git checkout -q --orphan e2e-handoff
+git rm -rqf . >/dev/null
+mkdir -p "$run"
+cp "$installers/hivemind.sh" "$installers/hivemind.ps1" "$run/"
+while read -r id name; do
+    target="${name#e2e-pubkey-}"
+    gh api "repos/$repo/actions/artifacts/$id/zip" > "$work/$id.zip"
+    unzip -qo "$work/$id.zip" -d "$work/$id"
+    printf '%s' "$E2E_TOKEN" | openssl pkeyutl -encrypt -pubin -inkey "$work/$id/pub.pem" -pkeyopt rsa_padding_mode:oaep | openssl base64 -A > "$run/$target.enc"
+    echo "encrypted for $target"
+done < "$work/list"
+git add -A
+git -c user.name="github-actions[bot]" -c user.email="github-actions[bot]@users.noreply.github.com" commit -qm "test: e2e handoff for run $run"
+git push -qf origin e2e-handoff
+echo "pushed; delete when done: git push origin --delete e2e-handoff"

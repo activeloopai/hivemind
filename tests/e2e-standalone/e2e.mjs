@@ -14,7 +14,7 @@
 //   uninstall       `hivemind uninstall` removes the plugin, the executable and
 //                   the unpacked package (E2E_UNINSTALL=1)
 //
-// Environment: E2E_TOKEN, E2E_ORG, E2E_WORKSPACE (Deeplake), E2E_CLAUDE (path
+// Environment: E2E_TOKEN, E2E_WORKSPACE (Deeplake; E2E_ORG optional), E2E_CLAUDE (path
 // of the claude executable), E2E_OUT, E2E_EXPECT_VERSION, E2E_PLATFORM.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdtempSync } from "node:fs";
@@ -30,6 +30,8 @@ const results = [];
 const out = env.E2E_OUT ?? join(tmpdir(), "hivemind-e2e.json");
 const marker = `HMBIN${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const apiUrl = env.HIVEMIND_API_URL ?? "https://api.deeplake.ai";
+// The org id is a claim of the token; E2E_ORG overrides it.
+const orgId = env.E2E_ORG || JSON.parse(Buffer.from((env.E2E_TOKEN ?? "..").split(".")[1] ?? "", "base64url").toString() || "{}").org_id;
 
 function save() {
   writeFileSync(out, JSON.stringify({ platform: env.E2E_PLATFORM ?? `${process.platform}-${process.arch}`, marker, results }, null, 2));
@@ -61,7 +63,7 @@ function must(cond, msg) {
 async function query(sql) {
   const res = await fetch(`${apiUrl}/workspaces/${env.E2E_WORKSPACE}/tables/query`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${env.E2E_TOKEN}`, "X-Activeloop-Org-Id": env.E2E_ORG, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${env.E2E_TOKEN}`, "X-Activeloop-Org-Id": orgId, "Content-Type": "application/json" },
     body: JSON.stringify({ query: sql }),
   });
   const text = await res.text();
