@@ -52,8 +52,11 @@ function packFiles() {
     cwd: root,
     encoding: "utf8",
     shell: process.platform === "win32",
+    env: { ...process.env, npm_config_ignore_scripts: "true" },
   });
-  return JSON.parse(out)[0].files.map((f) => f.path).sort();
+  // Lifecycle output (seen under root in a container) can precede the JSON.
+  const json = out.slice(out.search(/^\[/m));
+  return JSON.parse(json)[0].files.map((f) => f.path).sort();
 }
 
 function buildPayload(files) {
