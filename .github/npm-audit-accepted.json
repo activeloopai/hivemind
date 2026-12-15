@@ -1,0 +1,124 @@
+{
+  "advisories": {
+    "GHSA-f88m-g3jw-g9cj": {
+      "package": "sharp",
+      "severity": "high",
+      "reason": "Only reached through @huggingface/transformers 3.x (optional dependency, sharp ^0.34.1) and the optional sharp ^0.34.5 of deeplake; the fixes are in sharp 0.35.5, outside both ranges. Removed by @huggingface/transformers 4.x plus a deeplake release that allows sharp ^0.35.5."
+    },
+    "GHSA-rgj7-g3m4-5g8c": {
+      "package": "sharp",
+      "severity": "high",
+      "reason": "Only reached through @huggingface/transformers 3.x (optional dependency, sharp ^0.34.1) and the optional sharp ^0.34.5 of deeplake; the fixes are in sharp 0.35.5, outside both ranges. Removed by @huggingface/transformers 4.x plus a deeplake release that allows sharp ^0.35.5."
+    },
+    "GHSA-wq5f-xc86-pv6w": {
+      "package": "sharp",
+      "severity": "high",
+      "reason": "Only reached through @huggingface/transformers 3.x (optional dependency, sharp ^0.34.1) and the optional sharp ^0.34.5 of deeplake; the fixes are in sharp 0.35.5, outside both ranges. Removed by @huggingface/transformers 4.x plus a deeplake release that allows sharp ^0.35.5."
+    },
+    "GHSA-25mm-r35j-6hgm": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-343g-5v7x-x325": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-3wwj-8j6r-q339": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-4pf9-5fpx-xmr6": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-5qxq-cgm8-6j7r": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-6wwr-g865-f46r": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-72fp-85cc-g945": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-7c32-79xj-j3jp": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-9239-v992-p74f": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-98v3-7xjr-fg83": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-9hmx-4f52-v64x": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-ffhw-4r4q-5cwv": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-gvrf-jx37-rjv5": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-hqgx-p3r3-2cfg": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-jmj2-9c5q-vw73": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-mhqm-9wj8-w7r4": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-mpg7-vg3p-wc3m": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-qv2w-fc3h-pm27": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-rgjp-p5j7-w36x": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-wpwg-r92p-fjjh": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    },
+    "GHSA-xm6h-2993-3ch9": {
+      "package": "tar",
+      "severity": "high",
+      "reason": "Only reached through onnxruntime-node@1.21.0, which @huggingface/transformers 3.x (an optional dependency) pins exactly and which requires tar ^7; every fix is in tar 8. Removed by the major upgrade to @huggingface/transformers 4.x (onnxruntime-node 1.30 has no tar dependency)."
+    }
+  }
+}
