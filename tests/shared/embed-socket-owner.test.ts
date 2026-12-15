@@ -28,6 +28,16 @@ describe.skipIf(process.platform === "win32")("embed socket ownership", () => {
     expect(ownedByCurrentUser(f)).toBe(false);
   });
 
+  it("ownedByCurrentUser: a platform with no uid (Windows) skips the check", () => {
+    const real = process.getuid;
+    Object.defineProperty(process, "getuid", { value: undefined, configurable: true });
+    try {
+      expect(ownedByCurrentUser(join(dir, "missing"))).toBe(true);
+    } finally {
+      Object.defineProperty(process, "getuid", { value: real, configurable: true });
+    }
+  });
+
   it("the client does not connect to a socket of another uid", async () => {
     const uid = process.getuid!();
     // Plant a file where the socket goes; a different current uid makes it foreign.
