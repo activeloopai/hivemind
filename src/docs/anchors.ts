@@ -17,7 +17,7 @@
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { repoFilePath } from "../utils/repo-path.js";
 import type { GraphNode, GraphSnapshot } from "../graph/types.js";
 import type { DocAnchor } from "./read.js";
 
@@ -40,9 +40,11 @@ export function parseSourceLocation(loc: string): { startLine: number; endLine: 
 export function readSymbolSource(node: GraphNode, repoRoot: string): string | null {
   const loc = parseSourceLocation(node.source_location);
   if (!loc) return null;
+  const file = repoFilePath(repoRoot, node.source_file);
+  if (file === null) return null;
   let text: string;
   try {
-    text = readFileSync(join(repoRoot, node.source_file), "utf-8");
+    text = readFileSync(file, "utf-8");
   } catch {
     return null;
   }
