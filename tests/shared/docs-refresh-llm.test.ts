@@ -6,7 +6,9 @@ vi.mock("node:child_process", () => ({
   execFileSync: (...args: unknown[]) => execFileSyncMock(...args),
 }));
 
-import { detectHostAgent, makeClaudeGenerate, resolveDocLlmSpec, unwrapModelOutput } from "../../src/docs/refresh-llm.js";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { detectHostAgent, makeClaudeGenerate, resolveDocLlmSpec, resolvePageLlmSpec, runHostPrompt, unwrapModelOutput } from "../../src/docs/refresh-llm.js";
 import type { RefreshContext } from "../../src/docs/index.js";
 
 const ctx: RefreshContext = {
@@ -20,6 +22,43 @@ const ctx: RefreshContext = {
 };
 
 beforeEach(() => execFileSyncMock.mockReset());
+
+describe("doc agents get no tools (stored docs are written by other org members)", () => {
+  const GRANTS = ["--dangerously-bypass-approvals-and-sandbox", "--force", "--yolo", "bypassPermissions", "--permission-mode", "--allowedTools"];
+  const specs = () => [
+    resolveDocLlmSpec({ HIVEMIND_DOCS_LLM_AGENT: "claude" }),
+    resolveDocLlmSpec({ HIVEMIND_DOCS_LLM_AGENT: "codex" }),
+    resolveDocLlmSpec({ HIVEMIND_DOCS_LLM_AGENT: "pi" }),
+    resolveDocLlmSpec({ HIVEMIND_DOCS_LLM_AGENT: "cursor" }),
+    resolvePageLlmSpec({ HIVEMIND_DOCS_LLM_AGENT: "claude" }),
+    resolvePageLlmSpec({ HIVEMIND_DOCS_LLM_AGENT: "codex" }),
+  ];
+  it("no refresh, generate or page spec carries a grant flag", () => {
+    for (const spec of specs()) {
+      const args = spec.build("/usr/bin/x", "PROMPT").args;
+      for (const g of GRANTS) expect(args, spec.label).not.toContain(g);
+    }
+  });
+  it("each names its no-tools switch", () => {
+    const [claude, codex, pi, cursor, page, codexPage] = specs().map((s) => s.build("/usr/bin/x", "P").args);
+    for (const a of [claude, page]) expect(a.slice(a.indexOf("--tools"), a.indexOf("--tools") + 3)).toEqual(["--tools", "", "--strict-mcp-config"]);
+    for (const a of [codex, codexPage]) expect(a).toEqual(expect.arrayContaining(["-s", "read-only"]));
+    expect(pi).toContain("--no-tools");
+    expect(cursor).toEqual(expect.arrayContaining(["--mode", "ask"]));
+  });
+  it("runs the agent in an empty dir whose cursor config denies every tool", () => {
+    let cwd = "";
+    execFileSyncMock.mockImplementation((_f: string, _a: string[], o: any) => {
+      if (!o) return "";
+      cwd = o.cwd;
+      expect(JSON.parse(readFileSync(join(cwd, ".cursor", "cli.json"), "utf-8")).permissions.deny).toContain("Shell(*)");
+      return "# doc";
+    });
+    expect(runHostPrompt(resolveDocLlmSpec({ HIVEMIND_DOCS_LLM_AGENT: "cursor" }), "/usr/bin/cursor-agent", "P")).toBe("# doc");
+    expect(cwd).not.toBe(process.cwd());
+    expect(existsSync(cwd)).toBe(false);
+  });
+});
 
 describe("resolveDocLlmSpec (per-agent LLM seam)", () => {
   it("defaults to claude — `-p` with the prompt on STDIN, never argv (E2BIG)", () => {
@@ -40,7 +79,7 @@ describe("resolveDocLlmSpec (per-agent LLM seam)", () => {
     // Cost pinning: reasoning effort is the account-safe knob (ChatGPT
     // accounts reject cheap model slugs with a 400).
     expect(inv.args).toEqual([
-      "exec", "--dangerously-bypass-approvals-and-sandbox",
+      "exec", "--skip-git-repo-check", "-s", "read-only",
       "-c", 'model_reasoning_effort="low"', "-",
     ]);
     expect(inv.options.input).toBe("PROMPT");
@@ -72,13 +111,13 @@ describe("resolveDocLlmSpec (per-agent LLM seam)", () => {
     // pi: NO provider/model defaults — it must use whatever the user logged
     // into (a forced provider broke a real OAuth login, verified live).
     const pi = resolveDocLlmSpec({ HIVEMIND_DOCS_LLM_AGENT: "pi" });
-    expect(pi.build("/usr/bin/pi", "PROMPT").args).toEqual(["--print", "PROMPT"]);
+    expect(pi.build("/usr/bin/pi", "PROMPT").args).toEqual(["--print", "--no-tools", "PROMPT"]);
     const pinned = resolveDocLlmSpec({ HIVEMIND_DOCS_LLM_AGENT: "pi", HIVEMIND_PI_PROVIDER: "google", HIVEMIND_PI_MODEL: "gemini-2.5-flash" });
     const inv = pinned.build("/usr/bin/pi", "PROMPT");
-    expect(inv.args).toEqual(["--print", "--provider", "google", "--model", "gemini-2.5-flash", "PROMPT"]);
+    expect(inv.args).toEqual(["--print", "--no-tools", "--provider", "google", "--model", "gemini-2.5-flash", "PROMPT"]);
     const cursor = resolveDocLlmSpec({ HIVEMIND_DOCS_LLM_AGENT: "cursor" });
     const cinv = cursor.build("/usr/bin/cursor-agent", "PROMPT");
-    expect(cinv.args).toEqual(["--print", "--model", "auto", "--force", "--output-format", "text", "PROMPT"]);
+    expect(cinv.args).toEqual(["--print", "--model", "auto", "--mode", "ask", "--trust", "--output-format", "text", "PROMPT"]);
   });
 
   it("auto-detects the host agent from installed CLIs, stdin-safe first, fail-loud on none", () => {
