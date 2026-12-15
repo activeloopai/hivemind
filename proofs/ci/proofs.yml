@@ -1,0 +1,63 @@
+name: Proofs
+
+# Rebuilds the Lean proofs of the security-boundary functions and checks that
+# the TypeScript still behaves exactly like the proven models (proofs/README.md).
+# A change to a proven function that breaks its property, or that changes its
+# output without the model and proof changing with it, fails this job.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  proofs:
+    name: proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6.4.0
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Lean toolchain and build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.elan
+            proofs/lean/.lake
+          key: lean-${{ hashFiles('proofs/lean/lean-toolchain') }}-${{ hashFiles('proofs/lean/**/*.lean') }}
+          restore-keys: lean-${{ hashFiles('proofs/lean/lean-toolchain') }}-
+
+      - name: Install Lean
+        run: |
+          if [ ! -x "$HOME/.elan/bin/lake" ]; then
+            curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+            bash elan-init.sh -y --no-modify-path --default-toolchain "$(cat proofs/lean/lean-toolchain)"
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build and audit proofs, run conformance check
+        run: bash proofs/check.sh 3000
+
+      - name: Mutation check (when a proven function or a proof changes)
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || \
+             git diff --name-only "$base" HEAD | grep -qE '^(proofs/|src/hooks/shared/safe-echo\.ts|src/utils/sql\.ts|src/utils/repo-path\.ts|src/skillify/skill-writer\.ts)'; then
+            npx tsx proofs/mutation/run.ts
+          else
+            echo "no proven function or proof changed; mutation check skipped"
+          fi
