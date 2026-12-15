@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   DEFAULT_CLIENT_TIMEOUT_MS,
+  ownedByCurrentUser,
   pidPathFor,
   socketPathFor,
   type DaemonResponse,
@@ -280,7 +281,7 @@ export class EmbedClient {
    */
   private recycleDaemon(reportedPid: number | null): void {
     let pid: number | null = reportedPid;
-    if (pid === null) {
+    if (pid === null && ownedByCurrentUser(this.pidPath)) {
       try {
         pid = Number.parseInt(readFileSync(this.pidPath, "utf-8").trim(), 10);
       } catch { /* no pidfile */ }
@@ -318,6 +319,10 @@ export class EmbedClient {
 
   private connectOnce(): Promise<Socket> {
     return new Promise((resolve, reject) => {
+      if (!ownedByCurrentUser(this.socketPath)) {
+        reject(new Error("embed socket missing or not owned by this user"));
+        return;
+      }
       const sock = connect(this.socketPath);
       const to = setTimeout(() => {
         sock.destroy();

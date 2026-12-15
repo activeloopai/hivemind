@@ -1,3 +1,5 @@
+import { lstatSync } from "node:fs";
+
 // Shared types for the embedding daemon <-> client IPC.
 // Newline-delimited JSON over Unix socket.
 
@@ -75,4 +77,16 @@ export function socketPathFor(uid: number | string, dir = DEFAULT_SOCKET_DIR): s
 
 export function pidPathFor(uid: number | string, dir = DEFAULT_SOCKET_DIR): string {
   return `${dir}/hivemind-embed-${uid}.pid`;
+}
+
+/**
+ * True when `path` exists and belongs to the current user. The socket and pid
+ * file live in the shared /tmp, so another local user can create them first:
+ * a client that connected to such a socket would send that user every
+ * captured event and search query, and trust the vectors and the pid it sent
+ * back. Platforms with no uid (Windows) skip the check.
+ */
+export function ownedByCurrentUser(path: string): boolean {
+  if (typeof process.getuid !== "function") return true;
+  try { return lstatSync(path).uid === process.getuid(); } catch { return false; }
 }

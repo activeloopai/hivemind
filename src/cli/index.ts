@@ -61,8 +61,9 @@ Usage:
                      [--ref <code>] [--no-scan]
       Auto-detect assistants on this machine and install hivemind into each.
       --only takes a comma-separated list: ${allPlatformIds().join(",")}
-      --token, or env HIVEMIND_TOKEN, signs in non-interactively (useful
-      for CI / scripted installs). Without it, a TTY install shows a
+      Env HIVEMIND_TOKEN signs in non-interactively (useful for CI /
+      scripted installs). Prefer it to --token, which other users on the
+      machine can read in the process list. Without it, a TTY install shows a
       consent prompt; a headless install skips auth and prints a hint
       for 'hivemind login'.
       --ref <code> attributes a NEW signup to an affiliate/referrer code
