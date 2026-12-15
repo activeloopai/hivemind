@@ -1,6 +1,29 @@
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
+
+/**
+ * `where` (and Windows process creation for a bare name) searches the CURRENT
+ * DIRECTORY before PATH. Hooks run with the cwd set to the user's project, so
+ * a repo that ships `claude.exe` or `npm.exe` would be the binary we run.
+ * Run `where` by its absolute path, from System32, and drop every match that
+ * sits inside the current directory.
+ */
+export function windowsWhere(): { file: string; cwd: string } {
+  const sysRoot = process.env.SystemRoot || process.env.windir || "C:\\Windows";
+  const system32 = win32.join(sysRoot, "System32");
+  return { file: win32.join(system32, "where.exe"), cwd: system32 };
+}
+
+/** True when `p` is the current directory or below it (case-insensitive on Windows). */
+export function isInsideCwd(p: string, cwd: string = process.cwd()): boolean {
+  const isWin = process.platform === "win32";
+  const P = isWin ? win32 : posix;
+  const norm = (x: string) => (isWin ? P.resolve(x).toLowerCase() : P.resolve(x));
+  const base = norm(cwd).replace(/[\\/]+$/, "");
+  const target = norm(p);
+  return target === base || target.startsWith(base + P.sep);
+}
 
 /**
  * Resolve an agent CLI binary (e.g. "claude", "codex") cross-platform.
@@ -29,8 +52,10 @@ import { join } from "node:path";
 export function resolveCliBin(cli: string, fallback?: string): string {
   const isWin = process.platform === "win32";
   try {
-    const out = execFileSync(isWin ? "where" : "which", [cli], {
+    const where = isWin ? windowsWhere() : null;
+    const out = execFileSync(where ? where.file : "which", [cli], {
       encoding: "utf-8",
+      ...(where ? { cwd: where.cwd } : {}),
       // CREATE_NO_WINDOW. Reached from detached background workers, which
       // have no console to inherit, so where.exe would otherwise allocate a
       // visible one. No-op on POSIX.
@@ -39,7 +64,8 @@ export function resolveCliBin(cli: string, fallback?: string): string {
     const matches = out
       .split(/\r?\n/)
       .map((line) => line.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      .filter((m) => !isWin || !isInsideCwd(m));
     if (matches.length > 0) {
       if (!isWin) return matches[0];
       return (

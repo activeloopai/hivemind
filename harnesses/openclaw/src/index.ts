@@ -592,8 +592,11 @@ function detectOpenclawGateAgent(): GateAgent | null {
     try {
       // `which` is Unix-only; Windows needs `where`. Without this the gate
       // detection throws on every candidate and reports "no agent found".
-      const lookup = process.platform === "win32" ? "where" : "which";
-      realExecFileSync(lookup, [bin], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+      // A bare `where` is searched for in the CURRENT DIRECTORY first on
+      // Windows: run System32\where.exe by its absolute path, from System32.
+      const sys32 = `${process.env.SystemRoot || process.env.windir || "C:\\Windows"}\\System32`;
+      const lookup = process.platform === "win32" ? `${sys32}\\where.exe` : "which";
+      realExecFileSync(lookup, [bin], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, ...(process.platform === "win32" ? { cwd: sys32 } : {}) });
       return agent;
     } catch { /* not on PATH, try next */ }
   }

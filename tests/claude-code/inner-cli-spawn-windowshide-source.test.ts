@@ -40,13 +40,13 @@ describe("inner CLI spawn windowsHide — source guards", () => {
   // already-detached workers, which have no console to inherit at all.)
   it("resolveCliBin's where/which lookup passes windowsHide", () => {
     expect(src("src/utils/resolve-cli-bin.ts")).toMatch(
-      /execFileSync\(isWin \? "where" : "which"[^)]*windowsHide:\s*true/,
+      /execFileSync\(where \? where\.file : "which"[\s\S]{0,300}?windowsHide:\s*true/,
     );
   });
 
   it("the mine-local worker's hivemind lookup passes windowsHide", () => {
     expect(src("src/skillify/spawn-mine-local-worker.ts")).toMatch(
-      /execFileSync\(lookup[^)]*windowsHide:\s*true/,
+      /execFileSync\(where \? where\.file : "which"[\s\S]{0,300}?windowsHide:\s*true/,
     );
   });
 
@@ -81,7 +81,7 @@ describe("detached worker spawn windowsHide — source guards", () => {
 
   it("pi's auto-mine launcher lookup and worker launch both pass windowsHide", () => {
     const pi = src("harnesses/pi/extension-source/hivemind.ts");
-    expect(pi).toMatch(/execFileSync\(isWin \? "where" : "which",\s*\["hivemind"\][^)]*windowsHide:\s*true/);
+    expect(pi).toMatch(/execFileSync\(`\$\{sys32\}\\\\where\.exe`,\s*\["hivemind"\][^)]*windowsHide:\s*true/);
     expect(pi).toMatch(/spawn\(shellCmd,\s*args[^)]*windowsHide:\s*true/);
   });
 
@@ -163,7 +163,7 @@ describe("platform-correct binary lookups — source guards", () => {
   it("pi mirrors resolve-cli-bin's .exe -> .cmd/.bat selection on Windows", () => {
     const pi = src("harnesses/pi/extension-source/hivemind.ts");
     expect(pi).toContain('const isWin = process.platform === "win32";');
-    expect(pi).toMatch(/execFileSync\(isWin \? "where" : "which",\s*\["hivemind"\]/);
+    expect(pi).toMatch(/execFileSync\(`\$\{sys32\}\\\\where\.exe`,\s*\["hivemind"\]/);
     // an extensionless shim is not runnable on Windows, so .exe wins, then .cmd/.bat
     expect(pi).toMatch(/find\(\(m\) => m\.toLowerCase\(\)\.endsWith\("\.exe"\)\)/);
     expect(pi).toMatch(/find\(\(m\) => \/\\\.\(cmd\|bat\)\$\/i\.test\(m\)\)/);
@@ -182,7 +182,7 @@ describe("platform-correct binary lookups — source guards", () => {
 
   it("openclaw selects where/which by platform", () => {
     const oc = src("harnesses/openclaw/src/index.ts");
-    expect(oc).toContain('const lookup = process.platform === "win32" ? "where" : "which";');
+    expect(oc).toContain('const lookup = process.platform === "win32" ? `${sys32}\\\\where.exe` : "which";');
     expect(oc).toMatch(/realExecFileSync\(lookup,\s*\[bin\]/);
   });
 });

@@ -54,7 +54,22 @@ describe("resolveCliBin — Windows", () => {
     setPlatform("win32");
     execFileSyncMock.mockReturnValue("C:\\npm\\claude.cmd\r\n");
     resolveCliBin("claude");
-    expect(execFileSyncMock).toHaveBeenCalledWith("where", ["claude"], { encoding: "utf-8", windowsHide: true });
+    expect(execFileSyncMock).toHaveBeenCalledWith(
+      "C:\\Windows\\System32\\where.exe", ["claude"],
+      { encoding: "utf-8", cwd: "C:\\Windows\\System32", windowsHide: true },
+    );
+  });
+
+  it("never picks a binary inside the current directory (a repo can ship claude.exe)", () => {
+    // where.exe lists the current directory first; hooks run in the project.
+    setPlatform("win32");
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue("C:\\repo");
+    execFileSyncMock.mockReturnValue(["C:\\repo\\claude.exe", "C:\\REPO\\sub\\claude.exe", "C:\\npm\\claude.cmd"].join("\r\n"));
+    expect(resolveCliBin("claude")).toBe("C:\\npm\\claude.cmd");
+    execFileSyncMock.mockReturnValue("C:\\repo\\claude.exe\r\n");
+    expect(resolveCliBin("claude").endsWith("claude.cmd")).toBe(true);
+    expect(resolveCliBin("claude").startsWith("C:\\repo")).toBe(false);
+    cwd.mockRestore();
   });
 
   it("prefers a .exe over a .cmd shim when both are on PATH", () => {
