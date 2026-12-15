@@ -12,7 +12,7 @@ Report them privately in one of these ways:
 Include as much of this as you can:
 
 - The type of issue (for example command injection, path traversal, credential exposure).
-- The affected version of `@deeplake/hivemind`, the harness (Claude Code, Codex, Cursor, Hermes, OpenClaw, pi) and the operating system.
+- The affected version of `@deeplake/hivemind`, the agent harness you use it with and the operating system.
 - The paths of the source files that are related to the issue.
 - Steps to reproduce, and proof-of-concept code if you have it.
 - The impact: what an attacker can do.
