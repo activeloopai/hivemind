@@ -299,11 +299,8 @@ function buildPrompt(pairs: Pair[], existing: ExistingSkillsBlock): string {
     renderPairsBlock(pairs),
     ``,
     `=== YOUR TASK ===`,
-    `Output your decision as a single JSON object. The worker will parse it.`,
-    `You may either:`,
-    `  (a) Write the JSON to this exact path using the Write tool: ${verdictPath}`,
-    `  (b) Print the JSON object to stdout (your final message), nothing else.`,
-    `Either path works; pick whichever you prefer. Do not do both.`,
+    `Output your decision as a single JSON object, printed as your final message. The worker will parse it.`,
+    `You have no tools: do not try to read or write files or run commands.`,
     ``,
     `The JSON MUST have this shape:`,
     `{`,
@@ -400,10 +397,10 @@ async function main(): Promise<void> {
       agent: gateAgent,
       prompt,
       bin: cfg.gateBin,
-      // The prompt offers the model a verdict path inside tmpDir, which lives
-      // outside the session cwd. Grant it explicitly so the Write-tool branch
-      // survives an enterprise policy that disables bypassPermissions.
-      grants: { addDirs: [tmpDir], allowedTools: ["Read", "Write"] },
+      // The prompt holds pulled skills that teammates wrote. With tools, text
+      // injected there could run commands here, so the gate gets none and
+      // prints its verdict on stdout.
+      noTools: true,
       cursorModel: cfg.cursorModel,
       hermesProvider: cfg.hermesProvider,
       hermesModel: cfg.hermesModel,

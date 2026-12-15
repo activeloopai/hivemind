@@ -170,6 +170,21 @@ describe("codex wiki-worker — happy path", () => {
     });
   };
 
+  it("reads session rows only from the user's own folder, never a teammate's", async () => {
+    // Codex runs this summary with no sandbox, so a row that a teammate wrote
+    // under a path holding this session id must never reach the prompt.
+    mkFetch();
+    execFileSyncMock.mockImplementation((_bin: string, args: string[]) => {
+      writeFileSync(args[2].match(/SUMMARY=(\S+)/)![1], "# s\n\n## What Happened\nx\n");
+      return Buffer.from("");
+    });
+    await runWorker();
+    const sqls = fetchMock.mock.calls.map((c: any[]) => JSON.parse(c[1].body).query as string);
+    const sessionReads = sqls.filter(q => q.includes("LIKE") && q.includes("sid-codex"));
+    expect(sessionReads.length).toBeGreaterThan(0);
+    for (const q of sessionReads) expect(q).toContain("/sessions/alice/%sid-codex%");
+  });
+
   it("runs `codex exec --dangerously-bypass-approvals-and-sandbox <prompt>` and uploads summary", async () => {
     mkFetch();
     let capturedJsonl: string | null = null;

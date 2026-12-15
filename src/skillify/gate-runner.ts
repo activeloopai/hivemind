@@ -75,6 +75,13 @@ export interface GateRunOptions {
    * dir. See ClaudeGrants in ../hooks/wiki-worker-spawn.ts.
    */
   grants?: ClaudeGrants;
+  /**
+   * Run with no tools: claude `--tools ""`, codex `-s read-only`. The answer
+   * comes back on stdout only. Set it whenever the prompt holds text that
+   * someone else wrote (pulled skills, teammates' skill bodies): with tools,
+   * injected text in that prompt could run commands on this machine.
+   */
+  noTools?: boolean;
 }
 
 export interface GateRunResult {
@@ -167,14 +174,12 @@ export function buildArgs(agent: Agent, prompt: string, opts: GateRunOptions): s
         "-p", prompt,
         "--no-session-persistence",
         "--model", "haiku",
-        ...permissionFlags(opts.grants),
+        ...(opts.noTools ? ["--tools", "", "--strict-mcp-config"] : permissionFlags(opts.grants)),
       ];
     case "codex":
-      return [
-        "exec",
-        "--dangerously-bypass-approvals-and-sandbox",
-        prompt,
-      ];
+      return opts.noTools
+        ? ["exec", "--skip-git-repo-check", "-s", "read-only", prompt]
+        : ["exec", "--dangerously-bypass-approvals-and-sandbox", prompt];
     case "cursor":
       return [
         "--print",
