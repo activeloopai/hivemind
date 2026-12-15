@@ -17,7 +17,7 @@
         "source": "git-subdir",
         "url": "https://github.com/activeloopai/hivemind.git",
         "path": "harnesses/claude-code",
-        "sha": "0d4773fe1da0dce991740dc7afad2872f115ba10"
+        "sha": "d4a32ea35be12766ae1310c00e0daeb691ee68a7"
       },
       "homepage": "https://github.com/activeloopai/hivemind"
     }
