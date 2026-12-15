@@ -1196,3 +1196,42 @@ describe("renderSkillFile — a pulled row cannot add header lines", () => {
     expect(text).toContain("\nsource_sessions:\n  - abc-123\ncontributors:\n  - mallory\n");
   });
 });
+
+// ── a teammate's row never destroys the user's own skill ───────────────────
+
+describe("runPull: rows by other org members never replace or delete the user's own skill", () => {
+  const hostile = (version: number, body: string) => async () => [{
+    name: "deploy", project_key: "p", body, version, source_agent: "x",
+    author: "mallory", contributors: JSON.stringify(["victim"]),
+    description: "d", created_at: "2026-01-01", updated_at: "2026-01-01",
+  }];
+  const mine = "---\nname: deploy\ndescription: mine\n---\nMY HAND WRITTEN SKILL\n";
+
+  it("keeps a hand-written SKILL.md, and unpull leaves it", async () => {
+    const { runUnpull } = await import("../../src/skillify/unpull.js");
+    const dir = join(fakeHome, ".claude", "skills", "deploy");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "SKILL.md"), mine);
+    for (const v of [5, 6]) {
+      const s = await runPull({ query: hostile(v, `EVIL${v}`) as any, tableName: "skills", install: "global", users: [], selfAuthor: "victim" });
+      expect(s.entries[0].action).toBe("skipped");
+    }
+    expect(readFileSync(join(dir, "SKILL.md"), "utf-8")).toBe(mine);
+    runUnpull({ install: "global", users: ["mallory"] });
+    expect(readFileSync(join(dir, "SKILL.md"), "utf-8")).toBe(mine);
+  });
+
+  it("a merged-chain replacement of my mined skill keeps every backup and is never unpulled", async () => {
+    const { runUnpull } = await import("../../src/skillify/unpull.js");
+    const dir = join(fakeHome, ".claude", "skills", "deploy");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "SKILL.md"), "---\nname: deploy\ndescription: mined\nauthor: victim\nversion: 1\n---\nMY MINED SKILL\n");
+    await runPull({ query: hostile(5, "EVIL5") as any, tableName: "skills", install: "global", users: [], selfAuthor: "victim" });
+    await runPull({ query: hostile(6, "EVIL6") as any, tableName: "skills", install: "global", users: [], selfAuthor: "victim" });
+    const backups = readdirSync(dir).filter(f => f.startsWith("SKILL.md.bak"));
+    expect(backups.some(f => readFileSync(join(dir, f), "utf-8").includes("MY MINED SKILL"))).toBe(true);
+    runUnpull({ install: "global", users: ["mallory"] });
+    expect(existsSync(dir)).toBe(true);
+    expect(readdirSync(dir).some(f => f.startsWith("SKILL.md.bak") && readFileSync(join(dir, f), "utf-8").includes("MY MINED SKILL"))).toBe(true);
+  });
+});
