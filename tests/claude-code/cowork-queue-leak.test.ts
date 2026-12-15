@@ -16,6 +16,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync, appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { setFakeHome, clearFakeHome } from "../shared/fake-home.js";
 
 const SESSION_ID = "b27efa59-a8bc-4ea3-8b02-18cbc608ae17";
 
@@ -35,10 +36,11 @@ vi.mock("../../src/deeplake-api.js", () => ({
 }));
 
 let home: string;
-let prevHome: string | undefined;
+let desktopConfigDir: string;
+let prevAppData: string | undefined;
 
 function transcriptPath(): string {
-  const dir = join(home, ".config", "Claude", "local-agent-mode-sessions", "s1", ".claude", "projects", "proj");
+  const dir = join(desktopConfigDir, "local-agent-mode-sessions", "s1", ".claude", "projects", "proj");
   mkdirSync(dir, { recursive: true });
   return join(dir, `${SESSION_ID}.jsonl`);
 }
@@ -75,10 +77,11 @@ function queuedRows(): number {
   }
 }
 
-beforeEach(() => {
-  prevHome = process.env.HOME;
+beforeEach(async () => {
+  prevAppData = process.env.APPDATA;
   home = mkdtempSync(join(tmpdir(), "cowork-leak-"));
-  process.env.HOME = home;
+  setFakeHome(home);
+  process.env.APPDATA = join(home, "AppData", "Roaming");
   offline = true;
   uploads.length = 0;
   mkdirSync(join(home, ".deeplake"), { recursive: true });
@@ -87,11 +90,14 @@ beforeEach(() => {
     JSON.stringify({ token: "t", orgId: "org", orgName: "org", userName: "u", workspaceId: "default", apiUrl: "http://127.0.0.1:1" }),
   );
   vi.resetModules();
+  // The ingest reads transcripts from Claude Desktop's per-platform config dir.
+  desktopConfigDir = (await import("../../src/cli/util.js")).claudeDesktopConfigDir();
 });
 
 afterEach(() => {
-  if (prevHome === undefined) delete process.env.HOME;
-  else process.env.HOME = prevHome;
+  clearFakeHome();
+  if (prevAppData === undefined) delete process.env.APPDATA;
+  else process.env.APPDATA = prevAppData;
 });
 
 describe("cowork queue growth when uploads fail", () => {
@@ -202,7 +208,8 @@ describe("cowork queue growth when uploads fail", () => {
       '"content":"third while full"',
     ]);
     expect(queuedRows()).toBe(0);
-  });
+    // Fills a real 256 MB queue file, then re-reads it: slower than the rest.
+  }, 60_000);
 
   it("does not journal anything while the queue is merely full", async () => {
     const path = transcriptPath();

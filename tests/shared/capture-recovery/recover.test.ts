@@ -233,9 +233,9 @@ describe("maybeSpawnCaptureRecovery", () => {
     expect(maybeSpawnCaptureRecovery("/b", "s2", spawn, { stateDir, now: NOW })).toBe(true);
     expect(maybeSpawnCaptureRecovery("/b", "s3", spawn, { stateDir, now: NOW, intervalMs: 0 })).toBe(true);
     expect(spawned).toEqual([
-      ["/b/capture-recovery-worker.js", "s1"],
-      ["/b/capture-recovery-worker.js", "s2"],
-      ["/b/capture-recovery-worker.js", "s3"],
+      [join("/b", "capture-recovery-worker.js"), "s1"],
+      [join("/b", "capture-recovery-worker.js"), "s2"],
+      [join("/b", "capture-recovery-worker.js"), "s3"],
     ]);
   });
 
