@@ -1,4 +1,4 @@
-import { copyFileSync, chmodSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { closeSync, constants as fsConstants, copyFileSync, chmodSync, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { userInfo } from "node:os";
 import { join } from "node:path";
@@ -275,18 +275,27 @@ export function killEmbedDaemon(socketDir?: string): void {
   // with any real daemon for the same uid on the same machine.
   const pidPath = pidPathFor(String(uid), socketDir);
   const sockPath = socketPathFor(String(uid), socketDir);
-  let pid: number | null = null;
-  try {
-    pid = Number.parseInt(readFileSync(pidPath, "utf-8").trim(), 10);
-  } catch { /* no pidfile */ }
-
-  // Another local user can create these /tmp paths first: a pid file or a
-  // socket they own must never pick the process we SIGTERM.
+  // Check ownership before reading so an attacker-planted FIFO or symlink in
+  // /tmp cannot block the CLI or redirect the read.
   const foreign = (p: string) => existsSync(p) && !ownedByCurrentUser(p);
-  if (pid !== null && (foreign(pidPath) || foreign(sockPath))) {
-    log(`  Embeddings     pidfile or socket owned by another user — skipping SIGTERM on pid ${pid}`);
+  if (foreign(pidPath) || foreign(sockPath)) {
+    log(`  Embeddings     pidfile or socket owned by another user — skipping SIGTERM`);
     return;
-  } else if (pid !== null && Number.isFinite(pid) && _isDaemonAliveOnSocket(sockPath)) {
+  }
+  let pid: number | null = null;
+  let fd: number | undefined;
+  try {
+    fd = openSync(pidPath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+    if (fstatSync(fd).isFile()) {
+      const parsed = Number.parseInt(readFileSync(fd, "utf-8").trim(), 10);
+      if (Number.isInteger(parsed) && parsed > 0) pid = parsed;
+    }
+  } catch { /* no pidfile or not a regular file */ }
+  finally {
+    if (fd !== undefined) try { closeSync(fd); } catch { /* ignore */ }
+  }
+
+  if (pid !== null && _isDaemonAliveOnSocket(sockPath)) {
     try { process.kill(pid, "SIGTERM"); } catch { /* already dead */ }
   } else if (pid !== null) {
     // Pidfile present but socket isn't live — daemon crashed; the PID

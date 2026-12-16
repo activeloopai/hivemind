@@ -21,7 +21,7 @@ import { loadCredentials } from "../commands/auth.js";
 import { loadRoutedConfig } from "../dir-config.js";
 import { DeeplakeApi } from "../deeplake-api.js";
 import { isMissingTableError } from "../deeplake-schema.js";
-import { sqlStr, sqlLike } from "../utils/sql.js";
+import { sqlIdent, sqlStr, sqlLike } from "../utils/sql.js";
 import { searchDeeplakeTables, searchDocs, buildGrepSearchOptions, normalizeContent, TRUNCATION_NOTICE, type GrepMatchParams } from "../shell/grep-core.js";
 import { deriveProjectKey } from "../utils/repo-identity.js";
 import { makeQueryEmbedder } from "../docs/embed.js";
@@ -176,7 +176,7 @@ server.registerTool(
     }
 
     const isSession = path.startsWith("/sessions/");
-    const table = isSession ? ctx.sessionsTable : ctx.memoryTable;
+    const table = sqlIdent(isSession ? ctx.sessionsTable : ctx.memoryTable);
     const column = isSession ? "message::text" : "summary::text";
 
     try {
@@ -213,7 +213,7 @@ server.registerTool(
     const where = prefix
       ? `WHERE path LIKE '${sqlLike(prefix)}%' ESCAPE '\\'`
       : `WHERE path LIKE '/summaries/%'`;
-    const sql = `SELECT path, description, project, last_update_date FROM "${ctx.memoryTable}" ${where} ORDER BY last_update_date DESC LIMIT ${limit ?? 50}`;
+    const sql = `SELECT path, description, project, last_update_date FROM "${sqlIdent(ctx.memoryTable)}" ${where} ORDER BY last_update_date DESC LIMIT ${limit ?? 50}`;
 
     try {
       const rows = await ctx.api.query(sql);

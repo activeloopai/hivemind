@@ -18,7 +18,7 @@
  * archived doc removes its local file.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { sqlIdent, sqlLike, sqlStr } from "../utils/sql.js";
 import { stableUnionRows } from "./stable-read.js";
@@ -74,6 +74,20 @@ export function writePullManifest(repoRoot: string, manifest: PullManifest): voi
   writeFileSync(join(dir, PULL_MANIFEST_FILE), JSON.stringify(manifest, null, 2) + "\n");
 }
 
+function isSymlinkPath(p: string): boolean {
+  try { return lstatSync(p).isSymbolicLink(); } catch { return false; }
+}
+
+/** True when any existing prefix segment of `rel` under `rootAbs` is a symlink. */
+function hasSymlinkInRelativePath(rootAbs: string, rel: string): boolean {
+  let cur = rootAbs;
+  for (const seg of rel.split(/[\\/]+/).filter(Boolean)) {
+    cur = join(cur, seg);
+    if (isSymlinkPath(cur)) return true;
+  }
+  return false;
+}
+
 /**
  * Idempotently append the hivemind ignore lines to the repo's `.gitignore`.
  * Existing content is preserved byte-for-byte; already-present lines are not
@@ -81,6 +95,8 @@ export function writePullManifest(repoRoot: string, manifest: PullManifest): voi
  */
 export function ensureGitignoreEntries(repoRoot: string): boolean {
   const path = join(repoRoot, ".gitignore");
+  // Never follow a repo-committed symlinked .gitignore outside the workspace.
+  if (isSymlinkPath(path)) return false;
   let current = "";
   try {
     current = readFileSync(path, "utf-8");
@@ -155,6 +171,8 @@ export async function pullDocs(args: PullArgs): Promise<PullReport> {
   let unchanged = 0;
   let maxSeen = manifest.cursor;
   const rootAbs = resolve(args.repoRoot);
+  let rootReal = rootAbs;
+  try { rootReal = realpathSync(rootAbs); } catch { /* tests with virtual path */ }
 
   for (const doc of latest.values()) {
     if (doc.updated_at > maxSeen) maxSeen = doc.updated_at;
@@ -162,6 +180,8 @@ export async function pullDocs(args: PullArgs): Promise<PullReport> {
     if (rel === null) continue; // unmappable/unsafe doc_id — never touch disk
     const abs = resolve(rootAbs, rel);
     if (!abs.startsWith(rootAbs + sep)) continue; // paranoia: stay inside the repo
+    // Never traverse or overwrite repo-committed symlinks pointing outside the repo.
+    if (hasSymlinkInRelativePath(rootAbs, rel)) continue;
 
     if (doc.status !== "active") {
       if (existsSync(abs)) {
@@ -181,7 +201,12 @@ export async function pullDocs(args: PullArgs): Promise<PullReport> {
       unchanged++;
       continue;
     }
-    mkdirSync(dirname(abs), { recursive: true });
+    const parent = dirname(abs);
+    mkdirSync(parent, { recursive: true });
+    try {
+      const parentReal = realpathSync(parent);
+      if (parentReal !== rootReal && !parentReal.startsWith(rootReal + sep)) continue;
+    } catch { continue; }
     writeFileSync(abs, body);
     written.push(rel);
   }

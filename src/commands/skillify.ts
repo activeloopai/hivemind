@@ -23,7 +23,8 @@
 
 import { readdirSync, existsSync, readFileSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
+import { assertValidSkillName } from "../skillify/skill-writer.js";
 import { loadScopeConfig, saveScopeConfig, type Scope, type InstallLocation } from "../skillify/scope-config.js";
 import { getStateDir } from "../skillify/state-dir.js";
 import { runPull, type PullSummary } from "../skillify/pull.js";
@@ -126,8 +127,20 @@ function setInstall(loc: string): void {
 
 function promoteSkill(name: string, cwd: string): void {
   if (!name) { console.error("Usage: hivemind skillify promote <skill-name>"); process.exit(1); }
-  const projectPath = join(cwd, ".claude", "skills", name);
-  const globalPath = join(homedir(), ".claude", "skills", name);
+  try {
+    assertValidSkillName(name);
+  } catch (err) {
+    console.error(`Invalid skill name '${name}': ${(err as Error).message}`);
+    process.exit(1);
+  }
+  const projectRoot = resolve(cwd, ".claude", "skills");
+  const globalRoot = resolve(homedir(), ".claude", "skills");
+  const projectPath = resolve(projectRoot, name);
+  const globalPath = resolve(globalRoot, name);
+  if (!projectPath.startsWith(projectRoot + sep) || !globalPath.startsWith(globalRoot + sep)) {
+    console.error(`Invalid skill name '${name}': escapes skills directory.`);
+    process.exit(1);
+  }
   if (!existsSync(join(projectPath, "SKILL.md"))) {
     console.error(`Skill '${name}' not found at ${projectPath}/SKILL.md`);
     process.exit(1);

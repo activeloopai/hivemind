@@ -171,7 +171,20 @@ export async function pollForToken(deviceCode: string, apiUrl = DEFAULT_API_URL)
  * shell. openInBrowser pre-checks the helper is on PATH and reports what it
  * actually attempted.
  */
+export function isSafeBrowserUrl(url: string): boolean {
+  if (/[\r\n\0]/.test(url)) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol === "https:") return true;
+  return parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1" || parsed.hostname === "::1");
+}
+
 function openBrowser(url: string): boolean {
+  if (!isSafeBrowserUrl(url)) return false;
   return openInBrowser(url).attempted;
 }
 
@@ -438,7 +451,7 @@ export async function inviteMember(
   orgId: string,
   apiUrl = DEFAULT_API_URL,
 ): Promise<void> {
-  await apiPost(`/organizations/${orgId}/members/invite`, { username, access_mode: accessMode }, token, apiUrl, orgId);
+  await apiPost(`/organizations/${encodeURIComponent(orgId)}/members/invite`, { username, access_mode: accessMode }, token, apiUrl, orgId);
 }
 
 export async function listMembers(
@@ -446,7 +459,7 @@ export async function listMembers(
   orgId: string,
   apiUrl = DEFAULT_API_URL,
 ): Promise<{ user_id: string; name: string; email: string; role: string }[]> {
-  const data = await apiGet(`/organizations/${orgId}/members`, token, apiUrl, orgId) as { members: { user_id: string; name: string; email: string; role: string }[] };
+  const data = await apiGet(`/organizations/${encodeURIComponent(orgId)}/members`, token, apiUrl, orgId) as { members: { user_id: string; name: string; email: string; role: string }[] };
   return data.members ?? [];
 }
 
@@ -456,7 +469,7 @@ export async function removeMember(
   orgId: string,
   apiUrl = DEFAULT_API_URL,
 ): Promise<void> {
-  await apiDelete(`/organizations/${orgId}/members/${userId}`, token, apiUrl, orgId);
+  await apiDelete(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`, token, apiUrl, orgId);
 }
 
 // ── Full Login Flow ──────────────────────────────────────────────────────────

@@ -26,8 +26,11 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { findAgentBin } from "./gate-runner.js";
+import { binNeedsShell, shellFile } from "../utils/resolve-cli-bin.js";
 import {
   LOCAL_MANIFEST_PATH,
   readLocalManifest,
@@ -122,13 +125,19 @@ export function parseAdvisorOutput(raw: string, candidates: LocalManifestEntry[]
  * to stdin. Mirrors mine-local's stdin-gate trick to avoid MAX_ARG_STRLEN.
  */
 function runAdvisorGate(prompt: string, claudeBin: string): Promise<string> {
+  const jail = mkdtempSync(join(tmpdir(), "hm-advisor-"));
+  const needsShell = binNeedsShell(claudeBin);
+  if (needsShell) claudeBin = shellFile(claudeBin);
   return new Promise((resolve, reject) => {
     const child = spawn(claudeBin, [
       "-p",
       "--no-session-persistence",
       "--model", "sonnet",
-      "--permission-mode", "bypassPermissions",
+      "--tools", "",
+      "--strict-mcp-config",
     ], {
+      cwd: jail,
+      shell: needsShell,
       stdio: ["pipe", "pipe", "pipe"],
       env: { ...process.env, HIVEMIND_WIKI_WORKER: "1", HIVEMIND_CAPTURE: "false" },
       // CREATE_NO_WINDOW: this runs inside the detached, console-less mine-local
@@ -142,6 +151,7 @@ function runAdvisorGate(prompt: string, claudeBin: string): Promise<string> {
     const finish = (err: Error | null, out: string): void => {
       if (settled) return;
       settled = true;
+      try { rmSync(jail, { recursive: true, force: true }); } catch { /* best-effort */ }
       if (err) reject(err); else resolve(out);
     };
     const timer = setTimeout(() => {

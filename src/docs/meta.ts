@@ -53,11 +53,17 @@ const EMPTY_META: RefreshMeta = {
   patch_counts: {},
 };
 
+// Block git option injection (leading `-`), whitespace/control chars, and `..`.
+const SAFE_GIT_SHA_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
+
 function parseMeta(content: string): RefreshMeta {
   try {
     const raw = JSON.parse(content) as Partial<RefreshMeta>;
+    const sha = typeof raw.last_refresh_sha === "string" && SAFE_GIT_SHA_RE.test(raw.last_refresh_sha) && !raw.last_refresh_sha.includes("..")
+      ? raw.last_refresh_sha
+      : "";
     return {
-      last_refresh_sha: typeof raw.last_refresh_sha === "string" ? raw.last_refresh_sha : "",
+      last_refresh_sha: sha,
       claimed_by: typeof raw.claimed_by === "string" ? raw.claimed_by : null,
       claimed_at: typeof raw.claimed_at === "string" ? raw.claimed_at : null,
       patch_counts: raw.patch_counts && typeof raw.patch_counts === "object" ? raw.patch_counts as Record<string, number> : {},

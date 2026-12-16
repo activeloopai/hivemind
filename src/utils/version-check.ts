@@ -82,9 +82,12 @@ export async function getLatestVersion(timeoutMs = 3000): Promise<string | null>
   }
 }
 
+const STRICT_SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
 /** Strict semantic "latest is greater than current" for dotted x.y.z strings. */
 export function isNewer(latest: string, current: string): boolean {
-  const parse = (v: string) => v.split(".").map(Number);
+  if (!STRICT_SEMVER_RE.test(latest) || !STRICT_SEMVER_RE.test(current)) return false;
+  const parse = (v: string) => v.split("-")[0].split(".").map(Number);
   const [la, lb, lc] = parse(latest);
   const [ca, cb, cc] = parse(current);
   return la > ca || (la === ca && lb > cb) || (la === ca && lb === cb && lc > cc);

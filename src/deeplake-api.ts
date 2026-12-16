@@ -301,7 +301,7 @@ export class DeeplakeApi {
         const signal = externalSignal
           ? AbortSignal.any([externalSignal, AbortSignal.timeout(timeoutMs)])
           : AbortSignal.timeout(timeoutMs);
-        resp = await fetch(`${this.apiUrl}/workspaces/${this.workspaceId}/tables/query`, {
+        resp = await fetch(`${this.apiUrl}/workspaces/${encodeURIComponent(this.workspaceId)}/tables/query`, {
           method: "POST",
           headers: {
             Authorization: `Bearer ${this.token}`,
@@ -391,16 +391,18 @@ export class DeeplakeApi {
   }
 
   private async upsertRowSql(row: WriteRow): Promise<void> {
+    sqlIdent(this.tableName);
     const ts = new Date().toISOString();
-    const cd = row.creationDate ?? ts;
-    const lud = row.lastUpdateDate ?? ts;
+    const cd = sqlStr(row.creationDate ?? ts);
+    const lud = sqlStr(row.lastUpdateDate ?? ts);
+    const sizeBytes = Number.isFinite(row.sizeBytes) ? Math.trunc(row.sizeBytes) : 0;
     const exists = await this.query(
       `SELECT path FROM "${this.tableName}" WHERE path = '${sqlStr(row.path)}' LIMIT 1`
     );
     if (exists.length > 0) {
       let setClauses = `summary = E'${sqlStr(row.contentText)}', ` +
         `${SUMMARY_EMBEDDING_COL} = NULL, ` +
-        `mime_type = '${sqlStr(row.mimeType)}', size_bytes = ${row.sizeBytes}, last_update_date = '${lud}'`;
+        `mime_type = '${sqlStr(row.mimeType)}', size_bytes = ${sizeBytes}, last_update_date = '${lud}'`;
       if (row.project !== undefined) setClauses += `, project = '${sqlStr(row.project)}'`;
       if (row.description !== undefined) setClauses += `, description = '${sqlStr(row.description)}'`;
       await this.query(
@@ -409,7 +411,7 @@ export class DeeplakeApi {
     } else {
       const id = randomUUID();
       let cols = `id, path, filename, summary, ${SUMMARY_EMBEDDING_COL}, mime_type, size_bytes, creation_date, last_update_date`;
-      let vals = `'${id}', '${sqlStr(row.path)}', '${sqlStr(row.filename)}', E'${sqlStr(row.contentText)}', NULL, '${sqlStr(row.mimeType)}', ${row.sizeBytes}, '${cd}', '${lud}'`;
+      let vals = `'${id}', '${sqlStr(row.path)}', '${sqlStr(row.filename)}', E'${sqlStr(row.contentText)}', NULL, '${sqlStr(row.mimeType)}', ${sizeBytes}, '${cd}', '${lud}'`;
       if (row.project !== undefined) { cols += ", project"; vals += `, '${sqlStr(row.project)}'`; }
       if (row.description !== undefined) { cols += ", description"; vals += `, '${sqlStr(row.description)}'`; }
       await this.query(
@@ -420,11 +422,19 @@ export class DeeplakeApi {
 
   /** Update specific columns on a row by path. */
   async updateColumns(path: string, columns: Record<string, string | number>): Promise<void> {
+    const table = sqlIdent(this.tableName);
     const setClauses = Object.entries(columns)
-      .map(([col, val]) => typeof val === "number" ? `${col} = ${val}` : `${col} = '${sqlStr(String(val))}'`)
+      .map(([col, val]) => {
+        const safeCol = sqlIdent(col);
+        if (typeof val === "number") {
+          if (!Number.isFinite(val)) throw new Error(`Invalid numeric value for column ${safeCol}`);
+          return `${safeCol} = ${val}`;
+        }
+        return `${safeCol} = '${sqlStr(String(val))}'`;
+      })
       .join(", ");
     await this.query(
-      `UPDATE "${this.tableName}" SET ${setClauses} WHERE path = '${sqlStr(path)}'`
+      `UPDATE "${table}" SET ${setClauses} WHERE path = '${sqlStr(path)}'`
     );
   }
 
@@ -432,7 +442,9 @@ export class DeeplakeApi {
 
   /** Create a BM25 search index on a column. */
   async createIndex(column: string): Promise<void> {
-    await this.query(`CREATE INDEX IF NOT EXISTS idx_${sqlStr(column)}_bm25 ON "${this.tableName}" USING deeplake_index ("${column}")`);
+    const safeCol = sqlIdent(column);
+    const table = sqlIdent(this.tableName);
+    await this.query(`CREATE INDEX IF NOT EXISTS idx_${safeCol}_bm25 ON "${table}" USING deeplake_index ("${safeCol}")`);
   }
 
   private buildLookupIndexName(table: string, suffix: string): string {
@@ -514,7 +526,7 @@ export class DeeplakeApi {
   private async _fetchTables(): Promise<{ tables: string[]; cacheable: boolean }> {
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       try {
-        const resp = await fetch(`${this.apiUrl}/workspaces/${this.workspaceId}/tables`, {
+        const resp = await fetch(`${this.apiUrl}/workspaces/${encodeURIComponent(this.workspaceId)}/tables`, {
           headers: {
             Authorization: `Bearer ${this.token}`,
             "X-Activeloop-Org-Id": this.orgId,

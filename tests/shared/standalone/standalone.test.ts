@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  assertSafeArchivePaths,
   assetName,
   cleanupBinDir,
   exeName,
@@ -34,6 +35,13 @@ describe("release asset names", () => {
     expect(parseSha256File(h.toUpperCase())).toBe(h);
     expect(parseSha256File("<html>Not Found</html>")).toBeNull();
     expect(parseSha256File("abc")).toBeNull();
+  });
+
+  it("refuses archive member paths that escape the extraction dir", () => {
+    expect(() => assertSafeArchivePaths(["hivemind-linux-x64", ""])).not.toThrow();
+    expect(() => assertSafeArchivePaths(["../evil"])).toThrow(/unsafe entry path/);
+    expect(() => assertSafeArchivePaths(["/etc/passwd"])).toThrow(/unsafe entry path/);
+    expect(() => assertSafeArchivePaths(["C:\\Windows\\evil.exe"])).toThrow(/unsafe entry path/);
   });
 });
 

@@ -11,7 +11,7 @@
 // On platforms where the shipped prebuilds work (x64 / darwin / CI) this is a fast
 // no-op and never touches anything. It is intentionally non-fatal: if no toolchain is
 // available it warns and exits 0 rather than breaking the install.
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -68,7 +68,13 @@ if (process.platform !== 'win32') {
   // Node >=22 V8 headers require C++20; tree-sitter@0.21's binding.gyp doesn't request it.
   env.CXXFLAGS = `${process.env.CXXFLAGS ?? ''} -std=c++20`.trim();
 }
-const run = (cmd) => execSync(cmd, { stdio: 'inherit', env, cwd: ROOT });
+const SAFE_SPEC_RE = /^[0-9A-Za-z._^~>=<|*+-]+$/;
+const runNpm = (npmArgs) => execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', npmArgs, {
+  stdio: 'inherit',
+  env,
+  cwd: ROOT,
+  shell: process.platform === 'win32',
+});
 
 try {
   // 1. Re-fetch any package npm dropped — an optional dependency whose build failed is
@@ -76,8 +82,12 @@ try {
   //    the single source of truth and the project build isn't triggered prematurely.
   const missing = PKGS.filter((n) => !existsSync(`${ROOT}/node_modules/${n}/package.json`));
   if (missing.length) {
-    const specs = missing.map((n) => `${n}@${declared[n] ?? 'latest'}`);
-    run(`npm install ${specs.join(' ')} --no-save --ignore-scripts`);
+    const specs = missing.map((n) => {
+      const ver = String(declared[n] ?? 'latest').trim();
+      if (!SAFE_SPEC_RE.test(ver)) throw new Error(`unsafe version spec for ${n}: ${ver}`);
+      return `${n}@${ver}`;
+    });
+    runNpm(['install', ...specs, '--no-save', '--ignore-scripts']);
   }
 
   // 2. Force a from-source compile. These packages install via node-gyp-build, which uses
@@ -89,7 +99,7 @@ try {
     rmSync(`${ROOT}/node_modules/${n}/prebuilds`, { recursive: true, force: true });
     rmSync(`${ROOT}/node_modules/${n}/build`, { recursive: true, force: true });
   }
-  run(`npm rebuild ${PKGS.join(' ')}`);
+  runNpm(['rebuild', ...PKGS]);
 } catch (err) {
   console.error('[ensure-tree-sitter] rebuild command failed:', err.message);
 }

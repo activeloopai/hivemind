@@ -34,7 +34,7 @@ const base = {
 describe("hivemind update — standalone executable", () => {
   it("is detected only inside the executable", () => {
     expect(detectInstallKind(undefined, true)).toEqual({ kind: "standalone", installDir: dirname(process.execPath) });
-    expect(detectInstallKind("/usr/lib/node_modules/@deeplake/hivemind/bundle/cli.js", false).kind).toBe("npm-global");
+    expect(detectInstallKind(join("/usr/lib", "node_modules", "@deeplake", "hivemind", "bundle", "cli.js"), false).kind).toBe("npm-global");
   });
 
   it("replaces the executable with the new release, then re-runs its install", async () => {

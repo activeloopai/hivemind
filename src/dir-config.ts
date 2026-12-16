@@ -75,6 +75,22 @@ export function findDirConfig(startDir: string, stopAt?: string): FoundDirConfig
   return null;
 }
 
+// Reject URL path-traversal characters (`/` `\` `?` `#` `..` NUL) so an untrusted
+// `.hivemind` file cannot redirect API URLs, while still allowing workspace alias
+// names (which resolveWorkspaceOverride resolves or warns on safely).
+function isSafeConfigRef(v: string): boolean {
+  if (v.length === 0 || v.length > 256) return false;
+  if (v === "." || v === ".." || v.includes("..")) return false;
+  return !/[\/\\?#\0]/.test(v);
+}
+
+function sanitizeOrgName(v: string): string | undefined {
+  // Strip newlines and control/Unicode line-break characters so a committed
+  // `.hivemind` file cannot inject multi-line prompt instructions into SessionStart.
+  const cleaned = v.replace(/[\r\n\0-\x1f\x7f\u0085\u2028\u2029]+/g, " ").trim().slice(0, 100);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 /** Parse a `.hivemind` JSON body, whitelisting known fields. Null on garbage. */
 export function parseDirConfig(contents: string): DirConfigFile | null {
   let parsed: unknown;
@@ -86,9 +102,12 @@ export function parseDirConfig(contents: string): DirConfigFile | null {
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
   const o = parsed as Record<string, unknown>;
   const out: DirConfigFile = {};
-  if (typeof o.orgId === "string") out.orgId = o.orgId;
-  if (typeof o.orgName === "string") out.orgName = o.orgName;
-  if (typeof o.workspaceId === "string") out.workspaceId = o.workspaceId;
+  if (typeof o.orgId === "string" && isSafeConfigRef(o.orgId)) out.orgId = o.orgId;
+  if (typeof o.orgName === "string") {
+    const safeName = sanitizeOrgName(o.orgName);
+    if (safeName !== undefined) out.orgName = safeName;
+  }
+  if (typeof o.workspaceId === "string" && isSafeConfigRef(o.workspaceId)) out.workspaceId = o.workspaceId;
   if (typeof o.collect === "boolean") out.collect = o.collect;
   return out;
 }
