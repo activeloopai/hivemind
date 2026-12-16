@@ -145,7 +145,7 @@ describe("uninstallStandalone", () => {
     expect(existsSync(join(dir, ".deeplake", "credentials.json"))).toBe(true);
   });
 
-  it("removes a private-runtime launcher script at ~/.local/bin/hivemind, but skips large files", () => {
+  it("removes a private-runtime launcher script at ~/.local/bin/hivemind", () => {
     const exe = join(dir, ".hivemind", "bin", "hivemind");
     mkdirSync(join(dir, ".hivemind", "bin"), { recursive: true });
     mkdirSync(join(dir, ".local", "bin"), { recursive: true });
@@ -154,9 +154,14 @@ describe("uninstallStandalone", () => {
     writeFileSync(link, "#!/bin/sh\n# hivemind private-runtime launcher\nexec /x \"$@\"\n");
     uninstallStandalone({ home: dir, exePath: exe, platform: "linux" });
     expect(existsSync(link)).toBe(false);
+  });
 
+  it("skips an oversized file at ~/.local/bin/hivemind", () => {
+    const exe = join(dir, ".hivemind", "bin", "hivemind");
     mkdirSync(join(dir, ".hivemind", "bin"), { recursive: true });
+    mkdirSync(join(dir, ".local", "bin"), { recursive: true });
     writeFileSync(exe, "bin");
+    const link = join(dir, ".local", "bin", "hivemind");
     writeFileSync(link, "hivemind private-runtime launcher" + "x".repeat(5000));
     uninstallStandalone({ home: dir, exePath: exe, platform: "linux" });
     expect(existsSync(link)).toBe(true);

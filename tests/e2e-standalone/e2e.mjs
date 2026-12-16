@@ -82,12 +82,24 @@ function rowsOf(resp) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function startMock() {
-  const dir = mkdtempSync(join(tmpdir(), "hm-mock-"));
-  const portFile = join(dir, "port");
-  const child = spawn(exe, [join(here, "mock-anthropic.mjs"), portFile], { env: { ...env }, stdio: "ignore", windowsHide: true });
-  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
-  must(existsSync(portFile), "mock model server did not start");
-  return { child, dir, port: readFileSync(portFile, "utf-8").trim() };
+  const child = spawn(exe, [join(here, "mock-anthropic.mjs")], { env: { ...env }, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+  const port = await new Promise((resolve, reject) => {
+    let buf = "";
+    const timer = setTimeout(() => reject(new Error("mock model server did not start")), 10_000);
+    child.stdout.setEncoding("utf-8");
+    child.stdout.on("data", (chunk) => {
+      buf += chunk;
+      const nl = buf.indexOf("\n");
+      if (nl >= 0) {
+        clearTimeout(timer);
+        const n = Number.parseInt(buf.slice(0, nl).trim(), 10);
+        if (!Number.isInteger(n) || n < 1 || n > 65535) reject(new Error(`invalid mock port: ${buf.slice(0, nl)}`));
+        else resolve(n);
+      }
+    });
+    child.once("exit", (code) => { clearTimeout(timer); reject(new Error(`mock model server exited ${code}`)); });
+  });
+  return { child, port };
 }
 
 async function fetchMockRequests(port) {
@@ -272,7 +284,6 @@ if (env.E2E_UNINSTALL === "1") {
 }
 
 mock.child.kill();
-rmSync(mock.dir, { recursive: true, force: true });
 save();
 const failed = results.filter((r) => !r.ok).map((r) => r.step);
 console.log(failed.length ? `E2E FAILED: ${failed.join(", ")}` : "E2E PASSED");

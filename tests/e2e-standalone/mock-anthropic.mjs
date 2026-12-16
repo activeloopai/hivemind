@@ -8,11 +8,9 @@
 // only) so the test can read what the hooks fed back to the model (tool results,
 // injected context) without writing HTTP request data to disk.
 //
-//   hivemind mock-anthropic.mjs <port-file>
-import { writeFileSync } from "node:fs";
+//   hivemind mock-anthropic.mjs
 import { createServer } from "node:http";
 
-const portFile = process.argv[2];
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 const recorded = [];
 
@@ -101,5 +99,5 @@ function answer(req, res, body) {
 }
 
 server.listen(0, "127.0.0.1", () => {
-  writeFileSync(portFile, String(server.address().port));
+  process.stdout.write(`${server.address().port}\n`);
 });

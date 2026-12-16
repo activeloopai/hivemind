@@ -39,8 +39,11 @@ function graphDeps() {
 }
 
 function isUnsupportedPack(kind, targetName) {
-  // onnxruntime-node ships no prebuilt binary for musl or Windows ARM64.
-  return kind === "embed" && (targetName.endsWith("-musl") || targetName === "windows-arm64");
+  // onnxruntime-node ships no prebuilt binary for musl or Windows ARM64, and
+  // tree-sitter has no win32-arm64 prebuild (the windows-11-arm runner ships
+  // VS 18, which Node 22's bundled node-gyp 11.5 cannot detect to compile it).
+  if (targetName === "windows-arm64") return true;
+  return kind === "embed" && targetName.endsWith("-musl");
 }
 
 // onnxruntime-node ships every platform's binaries; keep only this one.
