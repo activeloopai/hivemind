@@ -39,6 +39,8 @@ import { docsInstallLines, docsHintShown, markDocsHintShown } from "../docs/inst
 import { runUpdate } from "./update.js";
 import { renderCliHelpBlock } from "./skillify-spec.js";
 import { maybeAutoMineLocal } from "../skillify/spawn-mine-local-worker.js";
+import { uninstallStandalone } from "./standalone.js";
+import { isStandaloneBinary } from "../utils/runtime.js";
 
 const AUTH_SUBCOMMANDS = new Set([
   "whoami",
@@ -427,6 +429,9 @@ async function runInstallAll(args: string[]): Promise<void> {
     // Build inline (fast, no LLM) so the wiki worker has a snapshot + the
     // page estimate is real. Heavy graph deps stay lazy.
     buildGraph: async (root) => {
+      if (isStandaloneBinary()) {
+        try { ensureGraphDeps(); } catch { /* best-effort — never block onboarding */ }
+      }
       const { runBuildCommand } = await import("../commands/graph.js");
       await runBuildCommand(["--cwd", root, "--trigger", "manual"]);
     },
@@ -516,6 +521,8 @@ async function main(): Promise<void> {
     const only = parseOnly(args.slice(1));
     const targets: PlatformId[] = only ?? detectPlatforms().map(p => p.id);
     for (const id of targets) runSingleUninstall(id);
+    // A full uninstall also removes the standalone executable itself.
+    if (!only && isStandaloneBinary()) uninstallStandalone({ log });
     return;
   }
 
@@ -562,8 +569,8 @@ async function main(): Promise<void> {
     // the automatic rebuild works — not just this CLI run (which resolves
     // tree-sitter from its own package). Idempotent + best-effort; decoupled
     // from the ~600 MB embeddings download.
-    if (args[1] === "init") {
-      try { ensureGraphDeps(); } catch { /* best-effort — never block graph init */ }
+    if (args[1] === "init" || isStandaloneBinary()) {
+      try { ensureGraphDeps(); } catch { /* best-effort — never block graph command */ }
     }
     let runGraphCommand: (a: string[]) => Promise<void> | void;
     try {

@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
+import { isStandaloneBinary } from "../utils/runtime.js";
 
 /** Sentinel markers — used to find and replace ONLY the lines we own. */
 export const HOOK_BEGIN_MARKER = "# HIVEMIND_GRAPH_HOOK_BEGIN — managed by `hivemind graph init`";
@@ -202,6 +203,8 @@ export function installPostCommitHook(cwd: string, opts: InstallOptions = {}): I
  * Returns null when neither source produces a working absolute path.
  */
 function resolveHivemindPath(): string | null {
+  // The standalone executable is the CLI itself, at a path that survives updates.
+  if (isStandaloneBinary()) return process.execPath;
   // `which hivemind` gives us whatever the user's shell PATH would have
   // resolved interactively. CodeRabbit P1 dropped the previous `command
   // -v` fallback — `command` is a shell builtin, NOT a binary on PATH,

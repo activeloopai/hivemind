@@ -6,7 +6,7 @@ allowed-tools: Bash
 Run:
 
 ```bash
-node "$PLUGIN_ROOT/bundle/commands/auth-login.js" login
+sh "$PLUGIN_ROOT/bin/run-hook.sh" "$PLUGIN_ROOT/bundle/commands/auth-login.js" login
 ```
 
 If login succeeds, show this welcome message. Include the organization name from the command output:
@@ -19,7 +19,7 @@ Your Codex agents can now share memory across sessions, teammates, and machines.
 
 Get started:
 1. Verify sync: spin up multiple sessions and confirm agents share context
-2. Invite a teammate: run `node "$PLUGIN_ROOT/bundle/commands/auth-login.js" invite <email> <role>`
-3. Switch orgs: run `node "$PLUGIN_ROOT/bundle/commands/auth-login.js" org list`
+2. Invite a teammate: run `hivemind invite <email> <role>`
+3. Switch orgs: run `hivemind org list`
 
 If login fails, show the error and suggest the user check their internet connection or try again.

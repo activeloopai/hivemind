@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { HOME, pkgRoot, ensureDir, syncDir, writeJson, writeJsonIfChanged, symlinkForce, writeVersionStamp, log, warn, reportPruned } from "./util.js";
 import { getVersion } from "./version.js";
 import { upsertMarkedBlock, stripMarkedBlock, HIVEMIND_BLOCK_START, HIVEMIND_BLOCK_END } from "./agents-md.js";
+import { scriptCommand } from "../utils/runtime.js";
 
 const CODEX_HOME = join(HOME, ".codex");
 const PLUGIN_DIR = join(CODEX_HOME, "hivemind");
@@ -34,7 +35,7 @@ function hookCmd(bundleFile: string, timeout: number, matcher?: string): Record<
   const block: Record<string, unknown> = {
     hooks: [{
       type: "command",
-      command: `node "${join(PLUGIN_DIR, "bundle", bundleFile)}"`,
+      command: scriptCommand(join(PLUGIN_DIR, "bundle", bundleFile)),
       timeout,
     }],
   };
@@ -62,8 +63,8 @@ function buildHooksJson(): Record<string, unknown> {
 function stopBlockWithGraph(timeout: number): Record<string, unknown> {
   return {
     hooks: [
-      { type: "command", command: `node "${join(PLUGIN_DIR, "bundle", "stop.js")}"`, timeout },
-      { type: "command", command: `node "${join(PLUGIN_DIR, "bundle", "graph-on-stop.js")}"`, timeout },
+      { type: "command", command: scriptCommand(join(PLUGIN_DIR, "bundle", "stop.js")), timeout },
+      { type: "command", command: scriptCommand(join(PLUGIN_DIR, "bundle", "graph-on-stop.js")), timeout },
     ],
   };
 }

@@ -2,6 +2,7 @@ import { existsSync, lstatSync, rmSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { HOME, pkgRoot, ensureDir, syncDir, readJson, writeJson, writeJsonIfChanged, symlinkForce, writeVersionStamp, log, reportPruned } from "./util.js";
 import { getVersion } from "./version.js";
+import { scriptCommand } from "../utils/runtime.js";
 
 // Cursor 1.7+ hooks API: https://cursor.com/docs/agent/hooks
 //
@@ -27,7 +28,7 @@ interface CursorHookEntry {
 function buildHookCmd(bundleFile: string, timeout: number): CursorHookEntry {
   return {
     type: "command",
-    command: `node "${join(PLUGIN_DIR, "bundle", bundleFile)}"`,
+    command: scriptCommand(join(PLUGIN_DIR, "bundle", bundleFile)),
     timeout,
   };
 }
@@ -35,7 +36,7 @@ function buildHookCmd(bundleFile: string, timeout: number): CursorHookEntry {
 function buildHookCmdShellMatcher(bundleFile: string, timeout: number): CursorHookEntry {
   return {
     type: "command",
-    command: `node "${join(PLUGIN_DIR, "bundle", bundleFile)}"`,
+    command: scriptCommand(join(PLUGIN_DIR, "bundle", bundleFile)),
     timeout,
     matcher: "Shell",
   };

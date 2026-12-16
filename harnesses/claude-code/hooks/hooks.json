@@ -6,17 +6,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/session-start.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/session-start.js\"",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/session-notifications.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/session-notifications.js\"",
             "timeout": 8
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/session-start-setup.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/session-start-setup.js\"",
             "timeout": 120,
             "async": true
           }
@@ -28,13 +28,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/capture.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/capture.js\"",
             "timeout": 10,
             "async": true
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/recall-on-prompt.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/recall-on-prompt.js\"",
             "timeout": 3
           }
         ]
@@ -45,7 +45,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/pre-tool-use.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/pre-tool-use.js\"",
             "timeout": 60
           }
         ]
@@ -56,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/capture.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/capture.js\"",
             "timeout": 15,
             "async": true
           }
@@ -67,7 +67,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/recall-on-failure.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/recall-on-failure.js\"",
             "timeout": 3
           }
         ]
@@ -78,13 +78,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/capture.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/capture.js\"",
             "timeout": 30,
             "async": true
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/graph-on-stop.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/graph-on-stop.js\"",
             "timeout": 30,
             "async": true
           }
@@ -96,7 +96,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/capture.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/capture.js\"",
             "timeout": 30,
             "async": true
           }
@@ -108,18 +108,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/session-end.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/session-end.js\"",
             "timeout": 60
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/plugin-cache-gc.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/plugin-cache-gc.js\"",
             "timeout": 15,
             "async": true
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bundle/graph-on-stop.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh\" \"${CLAUDE_PLUGIN_ROOT}/bundle/graph-on-stop.js\"",
             "timeout": 30,
             "async": true
           }

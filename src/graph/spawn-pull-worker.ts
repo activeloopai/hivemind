@@ -51,11 +51,10 @@ export function spawnGraphPullWorker(cwd: string, bundleDir: string, deps: Spawn
   };
   try {
     const sp = deps.spawn ?? spawn;
-    // `nohup` makes the worker survive the parent's exit on Unix. On
-    // Windows nohup doesn't exist, but Claude Code's primary platforms
-    // are macOS + Linux — Windows users get an ENOENT here, handled
-    // below via the async 'error' listener.
-    const child = sp("nohup", ["node", workerPath, "--cwd", cwd], opts);
+    // `detached` + ignored stdio + unref() outlive the parent hook on every
+    // platform (see utils/spawn-detached.ts); process.execPath is the node or
+    // the standalone hivemind executable that runs this hook, never a PATH lookup.
+    const child = sp(process.execPath, [workerPath, "--cwd", cwd], { ...opts, windowsHide: true });
     // Codex P1 fix: spawn() reports ENOENT asynchronously via an 'error'
     // event, NOT a synchronous throw. Without a listener, the unhandled
     // 'error' becomes an unhandled-exception that crashes the parent

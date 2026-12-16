@@ -181,13 +181,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The release is created as a draft and its tag is made when it is
+      # published, so pin the tag to the commit main is at now.
+      - name: Commit to tag
+        if: steps.check.outputs.exists == 'false'
+        id: head
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release
         if: steps.check.outputs.exists == 'false'
         uses: softprops/action-gh-release@v3.0.0
         with:
           tag_name: ${{ steps.version.outputs.version }}
+          target_commitish: ${{ steps.head.outputs.sha }}
           name: "${{ steps.version.outputs.version }} — ${{ steps.pr.outputs.title }}"
           generate_release_notes: true
+          # Published by the `binaries-attach` job once every platform's
+          # standalone executable is attached: the one-line installers download
+          # from releases/latest, which must never point at a release without them.
+          draft: true
 
       - name: Set outputs for publish job
         # Captures the local HEAD SHA after the bump+push (or the
@@ -200,6 +212,42 @@ jobs:
         run: |
           echo "published=true" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  binaries:
+    name: Standalone executables
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    uses: ./.github/workflows/standalone.yaml
+    with:
+      ref: ${{ needs.release.outputs.sha }}
+
+  binaries-attach:
+    name: Attach executables and publish the release
+    needs: [release, binaries]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: standalone-*
+          path: dist
+          merge-multiple: true
+      - name: Attach and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release.outputs.version }}
+        run: |
+          cd dist
+          # Release assets: the archives the installers and `hivemind update`
+          # download, their .sha256 files, and the native packs (their hashes
+          # are baked into each executable). Not the bare executables.
+          rm -f e2e-marketplace.tar.gz
+          find . -maxdepth 1 -type f -name 'hivemind-*' ! -name '*.tar.gz' ! -name '*.zip' ! -name '*.sha256' -delete
+          sha256sum hivemind-*.tar.gz hivemind-*.zip > SHA256SUMS
+          ls -l
+          gh release upload "$TAG" ./* --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" --draft=false --latest --repo "$GITHUB_REPOSITORY"
 
   publish:
     # Publish @deeplake/hivemind to npm and the openclaw bundle to ClawHub.

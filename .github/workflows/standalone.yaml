@@ -1,0 +1,216 @@
+name: Standalone executable
+
+# Builds the standalone hivemind executable (Node single executable application)
+# and its native packs for every platform, on that platform. The release
+# workflow calls this with the release commit and attaches the assets.
+#
+# The end-to-end job (dispatch with e2e=true) installs the build on a fresh
+# machine with no Node through the one-line installer, runs real Claude Code
+# sessions against a stand-in model API, and checks capture, recall, the upgrade
+# from an npm install, and uninstall. It needs a Deeplake test token, which this
+# public repo does not store: each E2E job publishes a public key, and an
+# operator runs tests/e2e-standalone/handoff-send.sh to hand the token over,
+# encrypted to that job's key.
+
+on:
+  pull_request:
+    paths:
+      - "scripts/sea/**"
+      - "src/**"
+      - "harnesses/**"
+      - "tests/e2e-standalone/**"
+      - "package.json"
+      - "package-lock.json"
+      - "esbuild.config.mjs"
+      - ".github/workflows/standalone.yaml"
+  workflow_dispatch:
+    inputs:
+      e2e:
+        description: "Run the end-to-end install test (needs handoff-send.sh)"
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit to build"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standalone-${{ github.event_name }}-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-24.04 }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: linux-x64-musl, os: ubuntu-24.04, musl: true }
+          - { target: linux-arm64-musl, os: ubuntu-24.04-arm, musl: true }
+          - { target: darwin-arm64, os: macos-15 }
+          - { target: darwin-x64, os: macos-15-intel }
+          - { target: windows-x64, os: windows-2025 }
+          - { target: windows-arm64, os: windows-11-arm }
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      # Node 22: the tree-sitter 0.21 prebuilds match its ABI (see release.yaml).
+      - name: Setup Node.js
+        if: ${{ !matrix.musl }}
+        uses: actions/setup-node@v6.4.0
+        with:
+          node-version: 22
+
+      - name: Build
+        if: ${{ !matrix.musl }}
+        shell: bash
+        run: bash scripts/sea/ci-build.sh ${{ matrix.target }}
+
+      - name: Build (musl, in Alpine)
+        if: ${{ matrix.musl }}
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w node:22-alpine sh -c \
+            "apk add --no-cache bash python3 make g++ git tar >/dev/null && bash scripts/sea/ci-build.sh ${{ matrix.target }}"
+          sudo chown -R "$(id -u)" dist-bin
+
+      # The executable must run a hook script with no node anywhere on PATH.
+      - name: Smoke (no node on PATH)
+        shell: bash
+        run: |
+          exe=dist-bin/hivemind-${{ matrix.target }}
+          if [ -f "$exe.exe" ]; then exe="$exe.exe"; fi
+          echo 'console.log("script ok", process.version)' > smoke.mjs
+          if [ "${{ matrix.musl }}" = "true" ]; then
+            docker run --rm -v "$PWD:/w" -w /w alpine:3.20 sh -c "apk add --no-cache libgcc libstdc++ >/dev/null && ./$exe --version && ./$exe smoke.mjs"
+          else
+            # Only PATH is cut down: Node on Windows needs SystemRoot and friends
+            # to start, and no real user runs with an empty environment.
+            PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" USERPROFILE="$RUNNER_TEMP" "./$exe" --version
+            PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" USERPROFILE="$RUNNER_TEMP" "./$exe" smoke.mjs
+          fi
+
+      # The Claude Code plugin exactly as this commit builds it, for the E2E job.
+      - name: Plugin marketplace for E2E
+        if: matrix.target == 'linux-x64'
+        run: |
+          mp=dist-bin/e2e-marketplace
+          mkdir -p "$mp/.claude-plugin"
+          cp -r harnesses/claude-code "$mp/plugin"
+          v=$(node -p "require('./package.json').version")
+          printf '{"name":"hivemind","owner":{"name":"Activeloop"},"plugins":[{"name":"hivemind","version":"%s","source":"./plugin"}]}\n' "$v" > "$mp/.claude-plugin/marketplace.json"
+          tar -czf dist-bin/e2e-marketplace.tar.gz -C "$mp" .
+          rm -rf "$mp"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-${{ matrix.target }}
+          path: |
+            dist-bin/hivemind-*
+            dist-bin/e2e-marketplace.tar.gz
+          if-no-files-found: error
+
+  e2e:
+    name: e2e ${{ matrix.target }} ${{ matrix.mode }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.e2e }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-24.04, mode: fresh, image: "ubuntu:24.04" }
+          - { target: linux-x64, os: ubuntu-24.04, mode: upgrade, image: "ubuntu:24.04" }
+          - { target: linux-arm64, os: ubuntu-24.04-arm, mode: fresh, image: "ubuntu:24.04" }
+          - { target: linux-x64-musl, os: ubuntu-24.04, mode: fresh, image: "alpine:3.20" }
+          - { target: linux-arm64-musl, os: ubuntu-24.04-arm, mode: fresh, image: "alpine:3.20" }
+          - { target: darwin-arm64, os: macos-15, mode: fresh }
+          - { target: darwin-arm64, os: macos-15, mode: upgrade }
+          - { target: darwin-x64, os: macos-15-intel, mode: fresh }
+          - { target: windows-x64, os: windows-2025, mode: fresh }
+          - { target: windows-arm64, os: windows-11-arm, mode: fresh }
+    env:
+      E2E_WORKSPACE: hivemind_e2e_test
+      E2E_PLATFORM: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Key for the token handoff
+        shell: bash
+        run: bash tests/e2e-standalone/handoff-receive.sh keygen "$RUNNER_TEMP/handoff"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-pubkey-${{ matrix.target }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/handoff/pub.pem
+
+      - name: Wait for the token
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/e2e-standalone/handoff-receive.sh wait "$RUNNER_TEMP/handoff" "${{ github.run_id }}/${{ matrix.target }}-${{ matrix.mode }}"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: standalone-${{ matrix.target }}
+          path: ${{ runner.temp }}/release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: standalone-linux-x64
+          path: ${{ runner.temp }}/mp-artifact
+
+      - name: Lay out the inputs
+        shell: bash
+        run: |
+          in="$RUNNER_TEMP/in"
+          mkdir -p "$in/release" "$in/mp"
+          cp "$RUNNER_TEMP"/release/hivemind-*.tar.gz* "$RUNNER_TEMP"/release/hivemind-*.zip* "$in/release/" 2>/dev/null || true
+          tar -xzf "$RUNNER_TEMP/mp-artifact/e2e-marketplace.tar.gz" -C "$in/mp"
+          cp "$RUNNER_TEMP/handoff/hivemind.sh" "$RUNNER_TEMP/handoff/hivemind.ps1" "$in/"
+          cp -r tests/e2e-standalone "$in/harness"
+          ls -R "$in/release"
+
+      - name: E2E (Linux container)
+        if: runner.os == 'Linux'
+        run: |
+          E2E_TOKEN=$(cat "$RUNNER_TEMP/handoff/token") docker run --rm -e E2E_TOKEN -e E2E_WORKSPACE -e E2E_PLATFORM \
+            -v "$RUNNER_TEMP/in:/e2e" ${{ matrix.image }} sh /e2e/harness/linux-container.sh ${{ matrix.mode }}
+
+      - name: E2E (macOS fresh user)
+        if: runner.os == 'macOS'
+        run: E2E_TOKEN=$(cat "$RUNNER_TEMP/handoff/token") sh tests/e2e-standalone/macos-fresh-user.sh "$RUNNER_TEMP/in" ${{ matrix.mode }}
+
+      - name: E2E (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:E2E_TOKEN = Get-Content -Raw "$env:RUNNER_TEMP\handoff\token"
+          & "$env:RUNNER_TEMP\in\harness\run-windows.ps1" -In "$env:RUNNER_TEMP\in" -Mode ${{ matrix.mode }}
+
+      - name: Result
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/handoff/token"
+          cat "$RUNNER_TEMP"/in/result-*.json 2>/dev/null || echo "no result file"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-result-${{ matrix.target }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/in/result-*.json
+          if-no-files-found: ignore

@@ -6,7 +6,7 @@ allowed-tools: Bash
 Run:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bundle/commands/auth-login.js" login
+sh "${CLAUDE_PLUGIN_ROOT}/bin/run-hook.sh" "${CLAUDE_PLUGIN_ROOT}/bundle/commands/auth-login.js" login
 ```
 
 If login succeeds, show this welcome message. Include the organization name from the command output:

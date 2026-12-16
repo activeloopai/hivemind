@@ -28,6 +28,8 @@ import { getVersion } from "./version.js";
 import { log, warn } from "./util.js";
 import { isNewer } from "../utils/version-check.js";
 import { binNeedsShell, resolveCliBin, shellFile } from "../utils/resolve-cli-bin.js";
+import { isStandaloneBinary, standaloneBuildInfo } from "../utils/runtime.js";
+import { replaceExecutable } from "./standalone.js";
 
 const NPM_REGISTRY_URL = "https://registry.npmjs.org/@deeplake/hivemind/latest";
 const PKG_NAME = "@deeplake/hivemind";
@@ -43,6 +45,7 @@ export function defaultLockPath(): string {
 }
 
 export type InstallKind =
+  | "standalone"   // the hivemind executable from a GitHub release (carries its own Node)
   | "npm-global"   // npm install -g @deeplake/hivemind — owns its own prefix dir
   | "npx"          // ran via `npx @deeplake/hivemind` — cached in ~/.npm/_npx
   | "local-dev"    // git checkout / npm link — has a .git nearby
@@ -73,7 +76,8 @@ export interface DetectedInstall {
  * had `~/.nvm/.git` reachable from `~/.nvm/.../node_modules/@deeplake/hivemind`
  * and `hivemind update` would refuse with "this is a dev checkout."
  */
-export function detectInstallKind(argv1?: string): DetectedInstall {
+export function detectInstallKind(argv1?: string, standalone: boolean = argv1 === undefined && isStandaloneBinary()): DetectedInstall {
+  if (standalone) return { kind: "standalone", installDir: dirname(process.execPath) };
   const realArgv1 = (() => {
     try { return realpathSync(argv1 ?? process.argv[1] ?? fileURLToPath(import.meta.url)); }
     catch { return argv1 ?? process.argv[1] ?? fileURLToPath(import.meta.url); }
@@ -163,6 +167,12 @@ export interface UpdateOptions {
   lockPathOverride?: string;
   /** Inject the shim repair (tests). Default: the real removeNpmPowerShellShim. */
   removeShim?: () => void;
+  /** Standalone executable path (tests). Default: process.execPath. */
+  exePathOverride?: string;
+  /** Standalone build facts (tests). Default: read from the unpacked package. */
+  binaryInfoOverride?: { version: string; target: string } | null;
+  /** Inject the executable swap (tests). */
+  replaceExecutable?: typeof replaceExecutable;
 }
 
 const defaultSpawn = (cmd: string, args: string[]): void => {
@@ -179,6 +189,7 @@ const defaultSpawn = (cmd: string, args: string[]): void => {
   execFileSync(needsShell ? shellFile(bin) : bin, args, {
     stdio: "inherit",
     shell: needsShell,
+    windowsHide: true,
   });
 };
 
@@ -387,6 +398,47 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
   const spawn = opts.spawn ?? defaultSpawn;
 
   switch (detected.kind) {
+    case "standalone": {
+      const exePath = opts.exePathOverride ?? process.execPath;
+      if (opts.dryRun) {
+        log(`(dry-run) Would download hivemind ${latest} for this platform and replace ${exePath}`);
+        log(`(dry-run) Would re-run: hivemind install --skip-auth`);
+        return 0;
+      }
+      const info = opts.binaryInfoOverride !== undefined ? opts.binaryInfoOverride : standaloneBuildInfo();
+      if (!info) {
+        warn(`This hivemind executable does not say which platform it was built for.`);
+        warn(`Reinstall it: curl -fsSL https://deeplake.ai/hivemind.sh | sh`);
+        return 1;
+      }
+      const lockPath = opts.lockPathOverride ?? defaultLockPath();
+      const lockFd = tryAcquireLock(lockPath);
+      if (lockFd === null) return 0;
+      try {
+        try {
+          await (opts.replaceExecutable ?? replaceExecutable)(exePath, latest, info.target, { log });
+        } catch (e: any) {
+          warn(`Update failed: ${e.message}`);
+          warn(`Your current version (${current}) is unchanged.`);
+          return 1;
+        }
+        log(``);
+        log(`Refreshing agent bundles…`);
+        try {
+          spawn(exePath, ["install", "--skip-auth"]);
+        } catch (e: any) {
+          warn(`Agent refresh failed: ${e.message}`);
+          warn(`Run manually: hivemind install`);
+          return 1;
+        }
+        log(``);
+        log(`Updated to ${latest}.`);
+        return 0;
+      } finally {
+        releaseLock(lockFd, lockPath);
+      }
+    }
+
     case "npm-global": {
       if (opts.dryRun) {
         log(`(dry-run) Would run: npm install -g ${PKG_NAME}@${latest}`);

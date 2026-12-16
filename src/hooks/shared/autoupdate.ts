@@ -59,6 +59,7 @@ import { existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import type { Credentials } from "../../commands/auth-creds.js";
 import { log as _log } from "../../utils/debug.js";
+import { isStandaloneBinary } from "../../utils/runtime.js";
 
 const log = (msg: string) => _log("autoupdate", msg);
 
@@ -207,7 +208,7 @@ export async function autoUpdate(
 
   const binaryPath = opts.hivemindBinaryPath !== undefined
     ? opts.hivemindBinaryPath
-    : findHivemindOnPath();
+    : isStandaloneBinary() ? process.execPath : findHivemindOnPath();
   if (!binaryPath) { log(`agent=${opts.agent} skip: hivemind binary not on PATH (${Date.now() - t0}ms)`); return; }
 
   log(`agent=${opts.agent} binary=${binaryPath} → dispatching detached update`);

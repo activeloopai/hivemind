@@ -197,7 +197,7 @@ describe("codex session-start hook — spawn async setup", () => {
     );
     expect(setupCall).toBeDefined();
     const [cmd, args, opts] = setupCall!;
-    expect(cmd).toBe("node");
+    expect(cmd).toBe(process.execPath);
     expect(args[0]).toContain("session-start-setup.js");
     expect(opts.detached).toBe(true);
     expect(fake.stdin.write).toHaveBeenCalledWith(expect.stringContaining("sid-1"));
