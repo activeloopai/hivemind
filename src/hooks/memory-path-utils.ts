@@ -41,6 +41,42 @@ export const SAFE_BUILTINS = new Set([
 // body and its closing delimiter so they are never validated as command stages
 // or tripped over by the substitution guard. Unquoted heredocs keep their body
 // (bash would expand it), so they still fall through to full validation.
+// Strip quotes and trailing `#` comments from one line so a `<<'EOF'` literal
+// inside quotes or a comment is never mistaken for a real heredoc opener.
+function stripQuotesAndCommentForHeredoc(line: string): string {
+  let out = "";
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === "\\" && i + 1 < line.length) { i++; continue; }
+      if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < line.length) { i++; continue; }
+    if (ch === "#") break;
+    if (ch === "'") { inSingle = true; continue; }
+    if (ch === '"') { inDouble = true; continue; }
+    // Keep `<<'DELIM'` / `<<"DELIM"` intact so real quoted heredocs still match.
+    if (ch === "<" && line[i + 1] === "<") {
+      const rest = line.slice(i);
+      const m = rest.match(/^<<-?\s*(['"])([A-Za-z_]\w*)\1/);
+      if (m) {
+        out += m[0];
+        i += m[0].length - 1;
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
 function stripHeredocBodies(cmd: string): string {
   if (!cmd.includes("<<")) return cmd;
   const lines = cmd.split("\n");
@@ -48,10 +84,11 @@ function stripHeredocBodies(cmd: string): string {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     kept.push(line);
-    const heredoc = line.match(/<<-?\s*(['"])([A-Za-z_]\w*)\1/);
+    const scanLine = stripQuotesAndCommentForHeredoc(line);
+    const heredoc = scanLine.match(/<<-?\s*(['"])([A-Za-z_]\w*)\1/);
     if (!heredoc) continue;
     const delimiter = heredoc[2];
-    const stripTabs = line.includes("<<-");
+    const stripTabs = heredoc[0].startsWith("<<-");
     while (i + 1 < lines.length) {
       const body = lines[++i];
       const probe = stripTabs ? body.replace(/^\t+/, "") : body;

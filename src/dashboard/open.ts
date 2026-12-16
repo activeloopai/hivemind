@@ -13,9 +13,9 @@
  */
 
 import { spawn } from "node:child_process";
-import { accessSync, constants as fsConstants, statSync } from "node:fs";
+import { accessSync, constants as fsConstants, existsSync, statSync } from "node:fs";
 import { platform as nodePlatform } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 
 export type OpenPlatform = "linux" | "darwin" | "win32";
 
@@ -31,21 +31,32 @@ export function resolveOpenPlatform(): OpenPlatform | null {
 export interface OpenCommand {
   command: string;
   args: string[];
+  /** Extra environment variables passed to the helper process (used on Windows
+   *  so the target URL/path never goes through shell parsing). */
+  env?: Record<string, string>;
 }
 
+const WIN_OPEN_SCRIPT = "Start-Process -FilePath $env:HIVEMIND_OPEN_TARGET";
+
 /** Per-platform invocation. Pure — easy to test the matrix without
- *  spawning anything. Windows uses `cmd /c start "" <path>`; the
- *  empty `""` is the window title argument that `start` requires
- *  when its first quoted arg is a path. Without it, `start "C:\..."`
- *  treats the path AS a window title and opens a new shell. */
+ *  spawning anything. On Windows, PowerShell's Start-Process reads the target
+ *  from $env:HIVEMIND_OPEN_TARGET so `&`, `|`, `^`, `%VAR%`, and spaces in
+ *  OAuth URLs or file paths never touch cmd.exe metacharacter parsing. */
 export function openCommandFor(p: OpenPlatform, path: string): OpenCommand {
   switch (p) {
     case "linux":
       return { command: "xdg-open", args: [path] };
     case "darwin":
       return { command: "open", args: [path] };
-    case "win32":
-      return { command: "cmd", args: ["/c", "start", "", path] };
+    case "win32": {
+      const sysRoot = process.env.SystemRoot ?? "C:\\Windows";
+      const ps = `${sysRoot.replace(/[\\/]+$/, "")}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+      return {
+        command: ps,
+        args: ["-NoProfile", "-NonInteractive", "-Command", WIN_OPEN_SCRIPT],
+        env: { HIVEMIND_OPEN_TARGET: path },
+      };
+    }
   }
 }
 
@@ -140,8 +151,8 @@ export function openInBrowser(
     : opts.platformOverride;
   if (!p) return { attempted: false };
 
-  const { command, args } = openCommandFor(p, path);
-  const exists = opts.binaryExists ?? ((cmd: string) => findBinaryOnPath(cmd) !== null);
+  const { command, args, env } = openCommandFor(p, path);
+  const exists = opts.binaryExists ?? ((cmd: string) => (isAbsolute(cmd) || /^[A-Za-z]:\\/.test(cmd) ? existsSync(cmd) : findBinaryOnPath(cmd) !== null));
   // Pre-check PATH because spawn() never throws synchronously for a
   // missing binary — it'd lie to the caller (and the user) about
   // having launched the helper.
@@ -149,7 +160,12 @@ export function openInBrowser(
 
   const useSpawn = opts.spawner ?? spawn;
   try {
-    const child = useSpawn(command, args, { stdio: "ignore", detached: true });
+    const child = useSpawn(command, args, {
+      stdio: "ignore",
+      detached: true,
+      windowsHide: true,
+      ...(env ? { env: { ...process.env, ...env } } : {}),
+    });
     // Defense-in-depth: even with PATH pre-check, the helper might
     // crash on launch (permissions, broken alias). Swallow that —
     // the CLI already printed the file path to stdout, so the user

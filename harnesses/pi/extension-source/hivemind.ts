@@ -446,9 +446,9 @@ const RULES: Rule[] = [
   // path (the secret) rather than the hostname literal, so it's host-agnostic
   // and doesn't trip URL-anchoring linters.
   { re: /(\/services\/)T[A-Z0-9]{6,}\/B[A-Z0-9]{6,}\/[A-Za-z0-9]{20,}/g, replace: `$1${MASK}` },
-  // Authorization / Proxy-Authorization headers.
+  // Authorization / Proxy-Authorization headers (handles JSON-escaped quotes `\"`).
   {
-    re: /((?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:bearer|basic|token|digest)\s+)([A-Za-z0-9._~+/=-]{8,})/gi,
+    re: /((?:proxy-)?authorization(?:(?<!\\)\\["']|["'])?\s*[:=]\s*(?:(?<!\\)\\["']|["'])?(?:bearer|basic|token|digest)\s+)([A-Za-z0-9._~+/=-]{8,})/gi,
     replace: `$1${MASK}`,
   },
   // Bare `Bearer <token>`.
@@ -462,22 +462,34 @@ const RULES: Rule[] = [
   // by an escaped quote reads `...VALUE\\"`. Masking that backslash left
   // `********""` behind, invalid JSON that the queue then stored as an opaque
   // raw_message. Backslashes anywhere else are part of the value and masked.
+  // Also accept JSON-escaped quotes (`\"`) around key/value delimiters so nested
+  // JSON and shell commands inside serialized entries redact without breaking JSON.
   {
     re: new RegExp(
-      `((?:${SECRET_KEY_WORDS})(?![A-Za-z0-9])["']?\\s*[:=]\\s*["']?)([^\\s"',;{}()\\[\\]]{1,})(?=(["']?))`,
+      `((?:${SECRET_KEY_WORDS})(?![A-Za-z0-9])(?:(?<!\\\\)\\\\["']|["'])?\\s*[:=]\\s*(?:(?<!\\\\)\\\\["']|["'])?)([^\\s"',;{}()\\[\\]]{1,})(?=(["']?))`,
       "gi",
     ),
     replace: (match, keep: string, value: string, quote: string) =>
       maskBeforeQuote(match, keep, "", value, quote),
   },
-  // CLI-flag form: `--password VALUE` / `-p=VALUE`.
+  // CLI-flag form: `--password VALUE` / `-p=VALUE` (including JSON-escaped `\"VALUE\"`).
   {
-    re: /(--?(?:password|passwd|pwd|token|secret|api[_-]?key)[\s=]+)(["']?)([^\s"']{1,})(?=(["']?))/gi,
+    re: /(--?(?:password|passwd|pwd|token|secret|api[_-]?key)[\s=]+)((?:(?<!\\)\\["']|["'])?)([^\s"']{1,})(?=(["']?))/gi,
     replace: (match, keep: string, open: string, value: string, quote: string) =>
       maskBeforeQuote(match, keep, open, value, quote),
   },
 
   // ── 5. High-entropy backstop for bare, unlabeled secrets ─────────────────
+  // 40-char AWS-style base64 secret keys containing `/` or `+` (at most 2 `/`
+  // so POSIX file paths never match).
+  {
+    re: /(?<![A-Za-z0-9/+=_-])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=_-])/g,
+    replace: (m) => {
+      const slashes = (m.match(/\//g) ?? []).length;
+      if (slashes > 2 || !/[+/]/.test(m)) return m;
+      return /[A-Z]/.test(m) && /[a-z]/.test(m) && /[0-9]/.test(m) && shannonEntropy(m) >= 4.0 ? MASK : m;
+    },
+  },
   // A random-looking token with no known prefix and no labeling key (e.g. an
   // AWS secret access key, a raw key echoed in JSON). `/`, `=` and `+` are
   // excluded from the candidate charset so file paths, base64 data blobs and
@@ -497,7 +509,7 @@ function maskBeforeQuote(match: string, keep: string, open: string, value: strin
   const run = quote ? (value.match(/\\+$/)?.[0].length ?? 0) : 0;
   const escape = run % 2 === 1 && run < value.length ? "\\" : "";
   const secret = value.slice(0, value.length - escape.length);
-  if (NON_SECRET_VALUE.test(secret)) return match;
+  if (NON_SECRET_VALUE.test(secret) || /^(?:[a-z0-9_-]{2,12})?\*{8}$/i.test(secret)) return match;
   return `${keep}${open}${MASK}${escape}`;
 }
 
@@ -1445,10 +1457,11 @@ async function searchTables(creds: Creds, query: string, limit: number): Promise
   // ILIKE pattern: escape both SQL quotes AND LIKE wildcards. ESCAPE '\\'
   // tells the engine to treat backslash as the escape character so our
   // \% / \_ are matched literally instead of as wildcards.
+  const safeLimit = Math.min(Math.max(1, Math.floor(Number(limit) || 10)), 200);
   const pattern = sqlLike(query);
-  const memQuery = `SELECT path, summary::text AS content, 0 AS source_order FROM "${MEMORY_TABLE}" WHERE summary::text ILIKE '%${pattern}%' ESCAPE '\\' LIMIT ${limit}`;
-  const sessQuery = `SELECT path, message::text AS content, 1 AS source_order FROM "${SESSIONS_TABLE}" WHERE message::text ILIKE '%${pattern}%' ESCAPE '\\' LIMIT ${limit}`;
-  const sql = `SELECT path, content, source_order FROM ((${memQuery}) UNION ALL (${sessQuery})) AS combined ORDER BY path, source_order LIMIT ${limit}`;
+  const memQuery = `SELECT path, summary::text AS content, 0 AS source_order FROM "${MEMORY_TABLE}" WHERE summary::text ILIKE '%${pattern}%' ESCAPE '\\' LIMIT ${safeLimit}`;
+  const sessQuery = `SELECT path, message::text AS content, 1 AS source_order FROM "${SESSIONS_TABLE}" WHERE message::text ILIKE '%${pattern}%' ESCAPE '\\' LIMIT ${safeLimit}`;
+  const sql = `SELECT path, content, source_order FROM ((${memQuery}) UNION ALL (${sessQuery})) AS combined ORDER BY path, source_order LIMIT ${safeLimit}`;
   const rows = await dlQuery(creds, sql);
   if (rows.length === 0) return `No matches for "${query}".`;
   return rows
@@ -1732,7 +1745,8 @@ export default function hivemindExtension(pi: ExtensionAPI): void {
       const where = params.prefix
         ? `WHERE path LIKE '${sqlLike(params.prefix)}%' ESCAPE '\\'`
         : `WHERE path LIKE '/summaries/%'`;
-      const sql = `SELECT path, description, project, last_update_date FROM "${MEMORY_TABLE}" ${where} ORDER BY last_update_date DESC LIMIT ${params.limit ?? 50}`;
+      const safeLimit = Math.min(Math.max(1, Math.floor(Number(params.limit) || 50)), 200);
+      const sql = `SELECT path, description, project, last_update_date FROM "${MEMORY_TABLE}" ${where} ORDER BY last_update_date DESC LIMIT ${safeLimit}`;
       try {
         const rows = await dlQuery(creds, sql);
         if (rows.length === 0) return textResult("No summaries.");

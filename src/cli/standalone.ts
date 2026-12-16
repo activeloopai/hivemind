@@ -51,7 +51,21 @@ async function defaultFetchBytes(url: string): Promise<Buffer> {
   return Buffer.from(await res.arrayBuffer());
 }
 
+/** Reject tar/zip member paths that escape the extraction directory. */
+export function assertSafeArchivePaths(entries: string[]): void {
+  for (const raw of entries) {
+    const entry = raw.trim();
+    if (!entry) continue;
+    const normalized = entry.replace(/\\/g, "/");
+    if (normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized) || normalized.split("/").includes("..")) {
+      throw new Error(`refusing archive with unsafe entry path: ${entry}`);
+    }
+  }
+}
+
 function defaultExtract(archive: string, dir: string): void {
+  const list = execFileSync(tarBin(), ["-tf", archive], { encoding: "utf-8", windowsHide: true });
+  assertSafeArchivePaths(list.split(/\r?\n/));
   execFileSync(tarBin(), ["-xf", archive, "-C", dir], { stdio: "ignore", windowsHide: true });
 }
 
@@ -64,7 +78,7 @@ export function cleanupBinDir(binDir: string): void {
   let names: string[];
   try { names = readdirSync(binDir); } catch { return; }
   for (const n of names) {
-    if (n.startsWith(".update-") || n.includes(".old-")) {
+    if (n.startsWith(".update-") || (n.startsWith("hivemind") && n.includes(".old-"))) {
       try { rmSync(join(binDir, n), { recursive: true, force: true }); } catch { /* still running (Windows) */ }
     }
   }

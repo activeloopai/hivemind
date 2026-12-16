@@ -15,13 +15,13 @@ const AUTH_SRC = readFileSync(
 // never got the fix, so Windows users installed fine and then could not log in
 // — a drop-off indistinguishable from someone walking away.
 describe("device-flow login opens a browser on Windows", () => {
-  it("passes the empty title argument that makes the URL an argument", () => {
-    const { command, args } = openCommandFor("win32", "https://example.com/device?code=ABCD");
+  it("passes the URL via env var to PowerShell Start-Process so cmd.exe never parses & or metacharacters", () => {
+    const url = "https://example.com/device?code=ABCD&foo=bar";
+    const { command, args, env } = openCommandFor("win32", url);
 
-    expect(command).toBe("cmd");
-    // The "" is the whole bug. Without it the URL becomes the window title.
-    expect(args).toEqual(["/c", "start", "", "https://example.com/device?code=ABCD"]);
-    expect(args[2]).toBe("");
+    expect(command).toMatch(/powershell\.exe$/i);
+    expect(args).toEqual(["-NoProfile", "-NonInteractive", "-Command", "Start-Process -FilePath $env:HIVEMIND_OPEN_TARGET"]);
+    expect(env).toEqual({ HIVEMIND_OPEN_TARGET: url });
   });
 
   // A unit test of openCommandFor cannot catch auth.ts keeping a second,

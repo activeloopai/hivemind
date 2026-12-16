@@ -29,9 +29,11 @@ describe("openCommandFor", () => {
     expect(openCommandFor("darwin", "/x/y.html"))
       .toEqual({ command: "open", args: ["/x/y.html"] });
   });
-  it("uses 'cmd /c start \"\" <path>' on win32 to dodge the title-arg trap", () => {
-    expect(openCommandFor("win32", "C:\\x\\y.html"))
-      .toEqual({ command: "cmd", args: ["/c", "start", "", "C:\\x\\y.html"] });
+  it("uses PowerShell Start-Process with env var on win32 so cmd.exe never parses target metacharacters", () => {
+    const cmd = openCommandFor("win32", "C:\\x\\y.html");
+    expect(cmd.command).toMatch(/powershell\.exe$/i);
+    expect(cmd.args).toEqual(["-NoProfile", "-NonInteractive", "-Command", "Start-Process -FilePath $env:HIVEMIND_OPEN_TARGET"]);
+    expect(cmd.env).toEqual({ HIVEMIND_OPEN_TARGET: "C:\\x\\y.html" });
   });
 });
 
@@ -89,7 +91,9 @@ describe("openInBrowser", () => {
     openInBrowser("/x", { platformOverride: "darwin", binaryExists, spawner: vi.fn().mockReturnValue(child) as any });
     openInBrowser("/x", { platformOverride: "linux",  binaryExists, spawner: vi.fn().mockReturnValue(child) as any });
     openInBrowser("/x", { platformOverride: "win32",  binaryExists, spawner: vi.fn().mockReturnValue(child) as any });
-    expect(seen).toEqual(["open", "xdg-open", "cmd"]);
+    expect(seen[0]).toBe("open");
+    expect(seen[1]).toBe("xdg-open");
+    expect(seen[2]).toMatch(/powershell\.exe$/i);
   });
 
   it("returns attempted=false when spawner throws (defense-in-depth)", () => {

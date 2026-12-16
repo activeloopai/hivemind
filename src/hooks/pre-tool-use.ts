@@ -88,7 +88,7 @@ export function writeReadCacheFile(
   deps: { cacheRoot?: string } = {},
 ): string {
   const { cacheRoot = READ_CACHE_ROOT } = deps;
-  const safeSessionId = sessionId.replace(/[^a-zA-Z0-9._-]/g, "_") || "unknown";
+  const safeSessionId = sessionId.replace(/[^a-zA-Z0-9_-]/g, "_") || "unknown";
   const rel = virtualPath.replace(/^\/+/, "") || "content";
   const expectedRoot = join(cacheRoot, safeSessionId, "read");
   const absPath = join(expectedRoot, rel);
@@ -537,7 +537,7 @@ export async function processPreToolUse(input: PreToolUseInput, deps: ClaudePreT
         const file_path = writeReadCacheFileFn(input.session_id, virtualPath, notFound);
         return buildReadDecision(file_path, `[DeepLake] not found: ${virtualPath}`);
       }
-      return buildAllowDecision(`echo ${JSON.stringify(notFound)}`, `[DeepLake] not found: ${virtualPath}`);
+      return buildAllowDecision(safeEchoCommand(notFound), `[DeepLake] not found: ${virtualPath}`);
     }
 
     if (!lsDir && input.tool_name === "Glob") {

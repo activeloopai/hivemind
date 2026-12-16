@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { readStdin } from "../../utils/stdin.js";
 import { loadConfig } from "../../config.js";
 import { resolveDirConfig } from "../../dir-config.js";
+import { redactSecrets } from "../shared/redact.js";
 import { DeeplakeApi } from "../../deeplake-api.js";
 import { projectNameFromCwd } from "../../utils/project-name.js";
 import { log as _log } from "../../utils/debug.js";
@@ -116,7 +117,7 @@ async function main(): Promise<void> {
         type: lastAssistantMessage ? "assistant_message" : "assistant_stop",
         content: lastAssistantMessage,
       };
-      const line = JSON.stringify(entry);
+      const line = redactSecrets(JSON.stringify(entry));
       const sessionPath = buildSessionPath(config, sessionId);
       const projectName = projectNameFromCwd(input.cwd);
       const filename = sessionPath.split("/").pop() ?? "";

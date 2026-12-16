@@ -12,9 +12,13 @@ interface QueryCacheDeps {
   logFn?: (msg: string) => void;
 }
 
+function safeSessionKey(sessionId: string): string {
+  return sessionId.replace(/[^a-zA-Z0-9_-]/g, "_") || "unknown";
+}
+
 export function getSessionQueryCacheDir(sessionId: string, deps: QueryCacheDeps = {}): string {
   const { cacheRoot = DEFAULT_CACHE_ROOT } = deps;
-  return join(cacheRoot, sessionId);
+  return join(cacheRoot, safeSessionKey(sessionId));
 }
 
 export function clearSessionQueryCache(sessionId: string, deps: QueryCacheDeps = {}): void {

@@ -340,6 +340,9 @@ function readVerdict(stdout: string): { verdict: Verdict | null; source: string 
 }
 
 function cleanup(keep: boolean): void {
+  // Always remove config.json (contains the org Bearer token) even when keeping
+  // prompt/output artifacts for debugging.
+  try { rmSync(join(tmpDir, "config.json"), { force: true }); } catch { /* absent */ }
   if (keep) {
     wlog(`keeping tmpDir for inspection: ${tmpDir}`);
     return;
