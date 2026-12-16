@@ -4,15 +4,17 @@
 // are canned:
 //   prompt contains "RUN: <command>" -> one Bash tool call running <command>
 //   anything else (or a tool result)  -> a short text reply
-// Every request body is appended to $MOCK_LOG (JSONL) so the test can read
-// what the hooks fed back to the model (tool results, injected context).
+// Every request body is kept in memory and exposed on GET /__requests (loopback
+// only) so the test can read what the hooks fed back to the model (tool results,
+// injected context) without writing HTTP request data to disk.
 //
 //   hivemind mock-anthropic.mjs <port-file>
-import { appendFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 const portFile = process.argv[2];
-const logFile = process.env.MOCK_LOG;
+const MAX_BODY_BYTES = 10 * 1024 * 1024;
+const recorded = [];
 
 function textOf(content) {
   if (typeof content === "string") return content;
@@ -50,13 +52,23 @@ function sse(res, block, model) {
 }
 
 const server = createServer((req, res) => {
-  let raw = "";
-  req.on("data", (c) => { raw += c; });
+  const url = req.url ?? "";
+  if (req.method === "GET" && url === "/__requests") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(recorded));
+    return;
+  }
+  const chunks = [];
+  let size = 0;
+  req.on("data", (c) => {
+    size += c.length;
+    if (size <= MAX_BODY_BYTES) chunks.push(c);
+  });
   req.on("end", () => {
+    const raw = Buffer.concat(chunks).toString("utf-8");
     let body = {};
     try { body = raw ? JSON.parse(raw) : {}; } catch { /* not JSON */ }
-    if (logFile) appendFileSync(logFile, JSON.stringify({ url: req.url, body }) + "\n");
-    const url = req.url ?? "";
+    recorded.push({ url, body });
     if (req.method === "POST" && url.startsWith("/v1/messages/count_tokens")) {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ input_tokens: 10 }));

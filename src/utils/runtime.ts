@@ -59,7 +59,12 @@ export function scriptRunner(standalone: boolean = isStandaloneBinary(), execPat
 
 /** A shell command line that runs one hivemind .js script. */
 export function scriptCommand(scriptPath: string, standalone: boolean = isStandaloneBinary(), execPath: string = process.execPath): string {
-  return `${standalone ? `"${execPath}"` : "node"} "${scriptPath}"`;
+  if (!standalone) return `node "${scriptPath}"`;
+  // On Windows, a leading quote with 4 quotes total trips cmd.exe /c quote-stripping
+  // and is a syntax error in PowerShell without `&`. A simple drive path without
+  // spaces or metacharacters works unquoted in cmd.exe, PowerShell, and Git Bash.
+  const runner = /^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$/.test(execPath) ? execPath : `"${execPath}"`;
+  return `${runner} "${scriptPath}"`;
 }
 
 /** Where the installers put the standalone executable. */

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { ensureDir, log, pkgRoot, warn, writeJson } from "./util.js";
@@ -105,6 +105,8 @@ export interface GraphDepsDeps {
   runHeal?: (cwd: string) => void;
   logFn?: (msg: string) => void;
   warnFn?: (msg: string) => void;
+  standalone?: boolean;
+  runtimeRoot?: string;
 }
 
 /**
@@ -135,12 +137,32 @@ export interface GraphDepsDeps {
  * Decoupled from the ~600 MB embeddings download: this installs ONLY the
  * parsers (tens of MB), so the code graph can work without semantic search.
  */
+/**
+ * Link `<runtimeRoot>/node_modules` -> `<sharedNodeModules>` so the standalone
+ * executable's unpacked `bundle/cli.js` resolves externalized native addons
+ * (`tree-sitter`, language grammars) installed in the shared embed-deps dir.
+ * Uses a directory junction on Windows (no elevated privileges required).
+ */
+export function linkRuntimeNodeModules(
+  runtimeRoot: string = pkgRoot(),
+  sharedNodeModules: string = SHARED_NODE_MODULES,
+  platform: NodeJS.Platform = process.platform,
+): void {
+  const link = join(runtimeRoot, "node_modules");
+  if (existsSync(link) || !existsSync(sharedNodeModules)) return;
+  try {
+    symlinkSync(sharedNodeModules, link, platform === "win32" ? "junction" : "dir");
+  } catch { /* another process raced us, or fs forbids links */ }
+}
+
 export function ensureGraphDeps(deps: GraphDepsDeps = {}): void {
+  const standalone = deps.standalone ?? isStandaloneBinary();
+  const runtimeRoot = deps.runtimeRoot ?? pkgRoot();
   const {
     sharedDir = SHARED_DIR,
     sharedNodeModules = SHARED_NODE_MODULES,
     specs = treeSitterSpecs(),
-    runNpm = isStandaloneBinary() ? standaloneRunNpm : defaultRunNpm,
+    runNpm = standalone ? standaloneRunNpm : defaultRunNpm,
     runHeal = defaultRunHeal,
     logFn = log,
     warnFn = warn,
@@ -167,6 +189,7 @@ export function ensureGraphDeps(deps: GraphDepsDeps = {}): void {
     // nothing AND never touch the attempt-backoff file — a healthy install
     // stays completely untouched.
     if (readMarker(marker) === wantKey && isGraphDepsInstalled(sharedNodeModules, specs)) {
+      if (standalone) linkRuntimeNodeModules(runtimeRoot, sharedNodeModules);
       logFn(`  Graph          tree-sitter parsers already present at ${sharedDir}`);
       return;
     }
@@ -196,6 +219,7 @@ export function ensureGraphDeps(deps: GraphDepsDeps = {}): void {
       // Re-check under the lock: a contender we raced may have finished the
       // install while we waited, making our work redundant.
       if (readMarker(marker) === wantKey && isGraphDepsInstalled(sharedNodeModules, specs)) {
+        if (standalone) linkRuntimeNodeModules(runtimeRoot, sharedNodeModules);
         logFn(`  Graph          tree-sitter parsers already present at ${sharedDir}`);
         return;
       }
@@ -227,6 +251,7 @@ export function ensureGraphDeps(deps: GraphDepsDeps = {}): void {
       // marker stays absent, and the catch below records the failure.
       writeFileSync(marker, wantKey);
       clearAttempt(attemptFile);
+      if (standalone) linkRuntimeNodeModules(runtimeRoot, sharedNodeModules);
     } finally {
       releaseLock(lockDir, token);
     }

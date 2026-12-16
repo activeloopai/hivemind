@@ -19,6 +19,9 @@ import { RELEASE_BASE_URL } from "./standalone.js";
 import { standaloneBuildInfo, tarBin, type StandaloneBuildInfo } from "../utils/runtime.js";
 
 export type PackKind = "graph" | "embed";
+const SAFE_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const SAFE_PACK_NAME_RE = /^[a-zA-Z0-9._-]+$/;
+const SAFE_SHA256_RE = /^[0-9a-f]{64}$/i;
 
 export interface PackDeps {
   info?: StandaloneBuildInfo | null;
@@ -67,9 +70,12 @@ export function installNativePack(kind: PackKind, sharedDir: string, deps: PackD
   const info = deps.info !== undefined ? deps.info : standaloneBuildInfo();
   const pack = info?.packs?.[kind];
   if (!info || !pack) throw new Error(`no prebuilt ${kind} pack for this platform (${info?.target ?? "not the standalone executable"})`);
+  if (!SAFE_VERSION_RE.test(info.version)) throw new Error(`invalid build version: ${info.version}`);
+  if (!SAFE_PACK_NAME_RE.test(pack.name) || pack.name.includes("..")) throw new Error(`invalid pack name: ${pack.name}`);
+  if (!SAFE_SHA256_RE.test(pack.sha256)) throw new Error(`invalid pack checksum for ${pack.name}`);
   const url = `${RELEASE_BASE_URL}/v${info.version}/${pack.name}`;
   const work = join(sharedDir, `.pack-${randomBytes(4).toString("hex")}`);
-  mkdirSync(work, { recursive: true });
+  mkdirSync(work, { recursive: true, mode: 0o700 });
   try {
     const archive = join(work, pack.name);
     (deps.download ?? defaultDownload)(url, archive);

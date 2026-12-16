@@ -77,6 +77,22 @@ describe("replaceExecutable", () => {
     const { exe, target, deps } = setup();
     deps.runExe = () => "0.8.9";
     await expect(replaceExecutable(exe, "0.9.0", target, deps)).rejects.toThrow(/expected 0.9.0/);
+    deps.runExe = () => "10.9.0";
+    await expect(replaceExecutable(exe, "0.9.0", target, deps)).rejects.toThrow(/expected 0.9.0/);
+    expect(readFileSync(exe, "utf-8")).toBe("old");
+  });
+
+  it("rejects invalid release version or target before fetching", async () => {
+    const { exe, target, deps, urls } = setup();
+    await expect(replaceExecutable(exe, "99.0.0/../../evil", target, deps)).rejects.toThrow(/invalid release version/);
+    await expect(replaceExecutable(exe, "0.9.0", "../evil", deps)).rejects.toThrow(/invalid release target/);
+    expect(urls).toEqual([]);
+  });
+
+  it("refuses a symlink at the extracted executable path", async () => {
+    const { exe, target, deps } = setup();
+    deps.extract = (_archive: string, into: string) => symlinkSync("/bin/sh", join(into, exeName(target)));
+    await expect(replaceExecutable(exe, "0.9.0", target, deps)).rejects.toThrow(/does not contain/);
     expect(readFileSync(exe, "utf-8")).toBe("old");
   });
 
@@ -127,6 +143,23 @@ describe("uninstallStandalone", () => {
     expect(readFileSync(join(dir, ".zshrc"), "utf-8")).not.toContain(PROFILE_MARKER);
     // Memory and credentials are the user's, as with an npm uninstall.
     expect(existsSync(join(dir, ".deeplake", "credentials.json"))).toBe(true);
+  });
+
+  it("removes a private-runtime launcher script at ~/.local/bin/hivemind, but skips large files", () => {
+    const exe = join(dir, ".hivemind", "bin", "hivemind");
+    mkdirSync(join(dir, ".hivemind", "bin"), { recursive: true });
+    mkdirSync(join(dir, ".local", "bin"), { recursive: true });
+    writeFileSync(exe, "bin");
+    const link = join(dir, ".local", "bin", "hivemind");
+    writeFileSync(link, "#!/bin/sh\n# hivemind private-runtime launcher\nexec /x \"$@\"\n");
+    uninstallStandalone({ home: dir, exePath: exe, platform: "linux" });
+    expect(existsSync(link)).toBe(false);
+
+    mkdirSync(join(dir, ".hivemind", "bin"), { recursive: true });
+    writeFileSync(exe, "bin");
+    writeFileSync(link, "hivemind private-runtime launcher" + "x".repeat(5000));
+    uninstallStandalone({ home: dir, exePath: exe, platform: "linux" });
+    expect(existsSync(link)).toBe(true);
   });
 
   it("leaves a ~/.local/bin/hivemind that is not ours", () => {

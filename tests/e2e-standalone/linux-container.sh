@@ -25,9 +25,10 @@ cp -r /e2e /home/e2e/in
 chown -R e2e /home/e2e/in
 script=run-posix.sh
 [ "$mode" = "upgrade" ] && script=run-upgrade-posix.sh
-su e2e -c "cd ~ && E2E_TOKEN='$E2E_TOKEN' E2E_ORG='${E2E_ORG:-}' E2E_WORKSPACE='$E2E_WORKSPACE' E2E_NODE_DIR='$node_dir' \
-    E2E_RELEASE_DIR=\$HOME/in/release E2E_INSTALLER=\$HOME/in/hivemind.sh E2E_MARKETPLACE=\$HOME/in/mp \
-    E2E_OUT=\$HOME/in/result.json E2E_PLATFORM='${E2E_PLATFORM:-linux}-$mode' USE_BUILTIN_RIPGREP='${USE_BUILTIN_RIPGREP:-}' \
-    sh \$HOME/in/harness/$script" && rc=0 || rc=$?
+export E2E_TOKEN E2E_ORG="${E2E_ORG:-}" E2E_WORKSPACE E2E_NODE_DIR="$node_dir" \
+    E2E_RELEASE_DIR=/home/e2e/in/release E2E_INSTALLER=/home/e2e/in/hivemind.sh \
+    E2E_MARKETPLACE=/home/e2e/in/mp E2E_OUT=/home/e2e/in/result.json \
+    E2E_PLATFORM="${E2E_PLATFORM:-linux}-$mode" USE_BUILTIN_RIPGREP="${USE_BUILTIN_RIPGREP:-}"
+su -p e2e -c "cd /home/e2e && HOME=/home/e2e sh /home/e2e/in/harness/$script" && rc=0 || rc=$?
 cp /home/e2e/in/result.json "/e2e/result-$mode.json" 2>/dev/null || true
 exit $rc

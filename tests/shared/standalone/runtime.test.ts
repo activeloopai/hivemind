@@ -44,7 +44,9 @@ describe("hook commands", () => {
     expect(scriptRunner(false, "/usr/bin/node")).toBe("node");
   });
 
-  it("quote a Windows path with spaces", () => {
+  it("omits quotes on simple Windows paths (safe in cmd.exe /c and PowerShell) and quotes paths with spaces", () => {
+    expect(scriptCommand("C:\\Users\\alice\\.codex\\hivemind\\bundle\\capture.js", true, "C:\\Users\\alice\\.hivemind\\bin\\hivemind.exe"))
+      .toBe('C:\\Users\\alice\\.hivemind\\bin\\hivemind.exe "C:\\Users\\alice\\.codex\\hivemind\\bundle\\capture.js"');
     expect(scriptCommand("C:\\Users\\Jane Doe\\.cursor\\hivemind\\bundle\\capture.js", true, "C:\\Users\\Jane Doe\\.hivemind\\bin\\hivemind.exe"))
       .toBe('"C:\\Users\\Jane Doe\\.hivemind\\bin\\hivemind.exe" "C:\\Users\\Jane Doe\\.cursor\\hivemind\\bundle\\capture.js"');
   });

@@ -34,8 +34,13 @@ function npm(cwd, npmArgs) {
   execFileSync(isWin ? "npm.cmd" : "npm", npmArgs, { cwd, stdio: "inherit", shell: isWin });
 }
 
-function graphSpecs() {
-  return Object.entries(optional).filter(([n]) => n.startsWith("tree-sitter")).map(([n, v]) => `${n}@${v}`);
+function graphDeps() {
+  return Object.fromEntries(Object.entries(optional).filter(([n]) => n === "tree-sitter" || n.startsWith("tree-sitter-")));
+}
+
+function isUnsupportedPack(kind, targetName) {
+  // onnxruntime-node ships no prebuilt binary for musl or Windows ARM64.
+  return kind === "embed" && (targetName.endsWith("-musl") || targetName === "windows-arm64");
 }
 
 // onnxruntime-node ships every platform's binaries; keep only this one.
@@ -58,16 +63,21 @@ function buildPack(kind) {
   const work = join(outDir, `.pack-${kind}-${target}`);
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
-  writeFileSync(join(work, "package.json"), JSON.stringify({ name: "hivemind-embed-deps", version: "1.0.0", private: true }));
+  const dependencies = kind === "graph"
+    ? graphDeps()
+    : { "@huggingface/transformers": optional["@huggingface/transformers"] };
+  // Declare version ranges in package.json rather than npm CLI args: on Windows
+  // `npm.cmd` runs through cmd.exe, which eats `^` in `^3.0.0` and pins 3.0.0.
+  writeFileSync(join(work, "package.json"), JSON.stringify({ name: "hivemind-embed-deps", version: "1.0.0", private: true, dependencies }));
   const base = ["install", "--omit=dev", "--no-package-lock", "--no-audit", "--no-fund"];
   if (kind === "graph") {
-    npm(work, [...base, "--ignore-scripts", ...graphSpecs()]);
+    npm(work, [...base, "--ignore-scripts"]);
     // Compiles from source where no prebuild matches; strict = fail if bindings still do not load.
     execFileSync(process.execPath, [join(root, "scripts", "ensure-tree-sitter.mjs")], {
       cwd: work, stdio: "inherit", env: { ...process.env, HIVEMIND_STRICT_POSTINSTALL: "1" },
     });
   } else {
-    npm(work, [...base, `@huggingface/transformers@${optional["@huggingface/transformers"]}`]);
+    npm(work, base);
     pruneOnnxruntime(join(work, "node_modules"));
     execFileSync(process.execPath, ["--input-type=module", "-e", "await import('@huggingface/transformers'); await import('onnxruntime-node');"], { cwd: work, stdio: "inherit" });
   }
@@ -83,7 +93,8 @@ for (const kind of only ? [only] : ["graph", "embed"]) {
   try {
     results[kind] = buildPack(kind);
   } catch (err) {
-    console.error(`pack ${kind} for ${target} not built: ${err.message}`);
+    if (!isUnsupportedPack(kind, target)) throw err;
+    console.error(`pack ${kind} for ${target} not built (unsupported platform): ${err.message}`);
     results[kind] = null;
   }
 }

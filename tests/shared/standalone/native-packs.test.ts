@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hasNativePack, installNativePack } from "../../../src/cli/native-packs.js";
+import { ensureGraphDeps, linkRuntimeNodeModules } from "../../../src/cli/graph-deps.js";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "hm-packs-")); });
@@ -51,5 +52,56 @@ describe("native packs", () => {
     expect(() => installNativePack("embed", dir, { info })).toThrow(/no prebuilt embed pack for this platform \(linux-arm64\)/);
     expect(() => installNativePack("graph", dir, { info: null })).toThrow(/not the standalone executable/);
     expect(existsSync(join(dir, "node_modules"))).toBe(false);
+  });
+
+  it("rejects invalid version, pack name, or checksum metadata", () => {
+    expect(() => installNativePack("graph", dir, { info: { ...info, version: "../bad" } })).toThrow(/invalid build version/);
+    expect(() => installNativePack("graph", dir, {
+      info: { ...info, packs: { graph: { name: "../evil.tar.gz", sha256: info.packs.graph.sha256 } } },
+    })).toThrow(/invalid pack name/);
+    expect(() => installNativePack("graph", dir, {
+      info: { ...info, packs: { graph: { name: "g.tar.gz", sha256: "not-hex" } } },
+    })).toThrow(/invalid pack checksum/);
+  });
+
+  it("links runtime node_modules to shared embed-deps node_modules when present", () => {
+    const rt = join(dir, "runtime");
+    const sharedDir = join(dir, "embed-deps");
+    const sharedNm = join(sharedDir, "node_modules");
+    mkdirSync(rt, { recursive: true });
+    // No-op when shared node_modules does not exist yet.
+    linkRuntimeNodeModules(rt, sharedNm);
+    expect(existsSync(join(rt, "node_modules"))).toBe(false);
+    // Standalone ensureGraphDeps links on install and on the already-present fast path.
+    ensureGraphDeps({
+      sharedDir,
+      sharedNodeModules: sharedNm,
+      specs: ["tree-sitter@^0.21.1"],
+      standalone: true,
+      runtimeRoot: rt,
+      runNpm: (_specs, cwd) => { mkdirSync(join(cwd, "node_modules", "tree-sitter"), { recursive: true }); },
+      runHeal: () => {},
+      logFn: () => {},
+      warnFn: () => {},
+    });
+    expect(readlinkSync(join(rt, "node_modules"))).toBe(sharedNm);
+    // Simulate a new runtime unpacked after upgrade: fast path still links it.
+    const rt2 = join(dir, "runtime-2");
+    mkdirSync(rt2, { recursive: true });
+    ensureGraphDeps({
+      sharedDir,
+      sharedNodeModules: sharedNm,
+      specs: ["tree-sitter@^0.21.1"],
+      standalone: true,
+      runtimeRoot: rt2,
+      runNpm: () => { throw new Error("should hit fast path"); },
+      runHeal: () => { throw new Error("should hit fast path"); },
+      logFn: () => {},
+      warnFn: () => {},
+    });
+    expect(readlinkSync(join(rt2, "node_modules"))).toBe(sharedNm);
+    // Idempotent repeat call.
+    linkRuntimeNodeModules(rt2, sharedNm);
+    expect(readlinkSync(join(rt2, "node_modules"))).toBe(sharedNm);
   });
 });

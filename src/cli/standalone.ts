@@ -12,12 +12,14 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { tarBin } from "../utils/runtime.js";
 
 export const RELEASE_BASE_URL = "https://github.com/activeloopai/hivemind/releases/download";
+const SAFE_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const SAFE_TARGET_RE = /^[a-z0-9-]+$/;
 
 export function assetName(target: string): string {
   return `hivemind-${target}.${target.startsWith("windows") ? "zip" : "tar.gz"}`;
@@ -84,6 +86,9 @@ export async function replaceExecutable(
   const platform = deps.platform ?? process.platform;
   const log = deps.log ?? (() => {});
 
+  if (!SAFE_VERSION_RE.test(version)) throw new Error(`invalid release version: ${version}`);
+  if (!SAFE_TARGET_RE.test(target)) throw new Error(`invalid release target: ${target}`);
+
   const binDir = dirname(exePath);
   cleanupBinDir(binDir);
   const name = assetName(target);
@@ -96,16 +101,18 @@ export async function replaceExecutable(
   if (actual !== expected) throw new Error(`checksum mismatch for ${name}: got ${actual}, expected ${expected}`);
 
   const work = join(binDir, `.update-${randomBytes(4).toString("hex")}`);
-  mkdirSync(work, { recursive: true });
+  mkdirSync(work, { recursive: true, mode: 0o700 });
   try {
     const archivePath = join(work, name);
     writeFileSync(archivePath, archive);
     extract(archivePath, work);
     const fresh = join(work, exeName(target));
-    if (!existsSync(fresh)) throw new Error(`${name} does not contain ${exeName(target)}`);
+    let st;
+    try { st = lstatSync(fresh); } catch { st = null; }
+    if (!st || !st.isFile()) throw new Error(`${name} does not contain ${exeName(target)}`);
     if (platform !== "win32") chmodSync(fresh, 0o755);
     const reported = runExe(fresh, ["--version"]).trim();
-    if (!reported.includes(version)) throw new Error(`the downloaded executable reports "${reported}", expected ${version}`);
+    if (reported !== version) throw new Error(`the downloaded executable reports "${reported}", expected ${version}`);
 
     if (platform === "win32") {
       const aside = `${exePath}.old-${Date.now()}`;
@@ -165,8 +172,13 @@ function defaultRemoveFromUserPath(dir: string): void {
 }
 
 function defaultDeleteLater(file: string): void {
-  const child = spawn("cmd.exe", ["/d", "/c", `ping -n 3 127.0.0.1 >nul & del /f /q "${file}"`], {
-    detached: true, stdio: "ignore", windowsHide: true,
+  const script =
+    "Start-Sleep -Seconds 2; " +
+    "Remove-Item -LiteralPath $env:HIVEMIND_DEL_FILE -Force -ErrorAction SilentlyContinue; " +
+    "$d = Split-Path -Parent $env:HIVEMIND_DEL_FILE; " +
+    "if ($d -and (Test-Path -LiteralPath $d) -and @(Get-ChildItem -Force -LiteralPath $d).Count -eq 0) { Remove-Item -LiteralPath $d -ErrorAction SilentlyContinue }";
+  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+    detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, HIVEMIND_DEL_FILE: file },
   });
   child.on("error", () => {});
   child.unref();
@@ -174,10 +186,22 @@ function defaultDeleteLater(file: string): void {
 
 function isOurLink(link: string, exePath: string): boolean {
   try {
-    if (lstatSync(link).isSymbolicLink()) return resolve(dirname(link), readlinkSync(link)) === exePath;
-    return readFileSync(link, "utf-8").includes("hivemind private-runtime launcher");
+    return resolve(dirname(link), readlinkSync(link)) === exePath;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== "EINVAL") return false;
+  }
+  let fd: number | undefined;
+  try {
+    fd = openSync(link, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > 4096) return false;
+    const buf = Buffer.alloc(st.size);
+    const n = readSync(fd, buf, 0, st.size, 0);
+    return buf.subarray(0, n).toString("utf-8").includes("hivemind private-runtime launcher");
   } catch {
     return false;
+  } finally {
+    if (fd !== undefined) try { closeSync(fd); } catch { /* ignore */ }
   }
 }
 
@@ -193,8 +217,13 @@ export function uninstallStandalone(deps: StandaloneUninstallDeps = {}): void {
   const log = deps.log ?? (() => {});
   const binDir = dirname(exePath);
 
-  rmSync(join(home, ".hivemind", "runtime"), { recursive: true, force: true });
-  log(`  hivemind       removed ${join(home, ".hivemind", "runtime")}`);
+  const runtimeDir = join(home, ".hivemind", "runtime");
+  try {
+    rmSync(runtimeDir, { recursive: true, force: true });
+    log(`  hivemind       removed ${runtimeDir}`);
+  } catch {
+    log(`  hivemind       could not remove ${runtimeDir}; remove it after active hooks exit`);
+  }
 
   if (platform === "win32") {
     try { (deps.removeFromUserPath ?? defaultRemoveFromUserPath)(binDir); log(`  hivemind       removed ${binDir} from your PATH`); }

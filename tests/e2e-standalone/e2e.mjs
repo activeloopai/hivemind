@@ -27,7 +27,7 @@ const exe = process.execPath;
 const isWin = process.platform === "win32";
 const env = process.env;
 const results = [];
-const out = env.E2E_OUT ?? join(tmpdir(), "hivemind-e2e.json");
+const out = env.E2E_OUT ?? join(mkdtempSync(join(tmpdir(), "hivemind-e2e-")), "result.json");
 const marker = `HMBIN${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const apiUrl = env.HIVEMIND_API_URL ?? "https://api.deeplake.ai";
 // The org id is a claim of the token; E2E_ORG overrides it.
@@ -84,11 +84,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function startMock() {
   const dir = mkdtempSync(join(tmpdir(), "hm-mock-"));
   const portFile = join(dir, "port");
-  const log = join(dir, "requests.jsonl");
-  const child = spawn(exe, [join(here, "mock-anthropic.mjs"), portFile], { env: { ...env, MOCK_LOG: log }, stdio: "ignore", windowsHide: true });
+  const child = spawn(exe, [join(here, "mock-anthropic.mjs"), portFile], { env: { ...env }, stdio: "ignore", windowsHide: true });
   for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
   must(existsSync(portFile), "mock model server did not start");
-  return { child, log, port: readFileSync(portFile, "utf-8").trim() };
+  return { child, dir, port: readFileSync(portFile, "utf-8").trim() };
+}
+
+async function fetchMockRequests(port) {
+  const res = await fetch(`http://127.0.0.1:${port}/__requests`);
+  if (!res.ok) throw new Error(`mock requests HTTP ${res.status}`);
+  return await res.json();
 }
 
 // The PATH the assistant gets: the user's own, with no node anywhere on it.
@@ -191,7 +196,7 @@ await step("agent-hooks", () => {
       must(ours.length > 0, `${agent} ${event}: no hivemind hook`);
       must(new Set(ours).size === ours.length, `${agent} ${event}: duplicate hivemind hooks ${JSON.stringify(ours)}`);
       for (const c of ours) {
-        must(c.startsWith(`"${exe}" `), `${agent} ${event}: hook does not run this executable: ${c}`);
+        must(c.startsWith(`"${exe}" `) || c.startsWith(`${exe} `), `${agent} ${event}: hook does not run this executable: ${c}`);
         commands.push(c);
       }
     }
@@ -240,13 +245,13 @@ await step("capture", async () => {
   return { claudeMs: session.ms, ...captured };
 });
 
-await step("recall", () => {
-  const before = existsSync(mock.log) ? readFileSync(mock.log, "utf-8").length : 0;
+await step("recall", async () => {
+  const before = (await fetchMockRequests(mock.port)).length;
   const session = runClaude(`RUN: grep -r ${marker} ~/.deeplake/memory/sessions/`, mock.port);
   must(session.status === 0, `claude exited ${session.status}: ${session.stderr}`);
-  const log = readFileSync(mock.log, "utf-8").slice(before);
-  const results = log.split("\n").filter(Boolean).flatMap((l) => {
-    const body = JSON.parse(l).body ?? {};
+  const entries = (await fetchMockRequests(mock.port)).slice(before);
+  const results = entries.flatMap((entry) => {
+    const body = entry.body ?? {};
     return (body.messages ?? []).flatMap((m) => (Array.isArray(m.content) ? m.content : []).filter((b) => b.type === "tool_result"));
   });
   const text = results.map((b) => (typeof b.content === "string" ? b.content : JSON.stringify(b.content))).join("\n");
@@ -267,7 +272,7 @@ if (env.E2E_UNINSTALL === "1") {
 }
 
 mock.child.kill();
-rmSync(dirname(mock.log), { recursive: true, force: true });
+rmSync(mock.dir, { recursive: true, force: true });
 save();
 const failed = results.filter((r) => !r.ok).map((r) => r.step);
 console.log(failed.length ? `E2E FAILED: ${failed.join(", ")}` : "E2E PASSED");

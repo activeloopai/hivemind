@@ -92,7 +92,9 @@ function pruneRuntimes(runtimeDir, keep) {
     .filter(Boolean)
     .sort((a, b) => b.mtime - a.mtime);
   for (const d of dirs.slice(KEEP_RUNTIMES - 1)) {
-    fs.rmSync(d.full, { recursive: true, force: true });
+    try {
+      fs.rmSync(d.full, { recursive: true, force: true });
+    } catch { /* locked on Windows or concurrent run */ }
   }
   for (const n of names.filter((n) => n.startsWith(".tmp-"))) {
     const full = path.join(runtimeDir, n);

@@ -34,6 +34,7 @@ import {
 import { isSafe, touchesMemory, rewritePaths, bashTouchesMemory } from "./memory-path-utils.js";
 import { capOutputForClaude } from "../utils/output-cap.js";
 import { ensureSessionOwner } from "./summary-state.js";
+import { scriptRunner } from "../utils/runtime.js";
 
 export { isSafe, touchesMemory, rewritePaths };
 
@@ -635,7 +636,7 @@ export async function processPreToolUse(input: PreToolUseInput, deps: ClaudePreT
   // cannot escape into the host shell before deeplake-shell.js receives them.
   const sq = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`;
   return buildAllowDecision(
-    `node ${sq(shellBundle)} -c ${sq(shellCmd)}`,
+    `${sq(scriptRunner())} ${sq(shellBundle)} -c ${sq(shellCmd)}`,
     `[DeepLake shell] ${shellCmd}`,
   );
 }

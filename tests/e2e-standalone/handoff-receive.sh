@@ -7,15 +7,19 @@
 # The private key never leaves this runner, and the runner is discarded after
 # the job. See handoff-send.sh for the other side.
 set -euo pipefail
+umask 077
 cmd="$1"; dir="$2"
 case "$cmd" in
 keygen)
     mkdir -p "$dir"
+    chmod 700 "$dir"
     openssl genrsa -out "$dir/key.pem" 3072 2>/dev/null
     openssl rsa -in "$dir/key.pem" -pubout -out "$dir/pub.pem" 2>/dev/null
     ;;
 wait)
     path="$3"
+    cleanup() { rm -f "$dir/key.pem" "$dir/aes.key" "$dir/key.enc" "$dir/key.b64" "$dir/token.enc" "$dir/token.enc.b64"; }
+    trap cleanup EXIT
     api="https://api.github.com/repos/$GITHUB_REPOSITORY/contents"
     get() { curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" "$api/$1?ref=e2e-handoff" -o "$2"; }
     for _ in $(seq 1 180); do
@@ -32,6 +36,5 @@ wait)
     echo "::add-mask::$(cat "$dir/token")"
     get "$(dirname "$path")/hivemind.sh" "$dir/hivemind.sh"
     get "$(dirname "$path")/hivemind.ps1" "$dir/hivemind.ps1"
-    rm -f "$dir/key.pem" "$dir/aes.key" "$dir/key.enc" "$dir/key.b64" "$dir/token.enc" "$dir/token.enc.b64"
     ;;
 esac

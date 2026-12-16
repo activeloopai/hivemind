@@ -13,13 +13,20 @@ run="$1"; installers="$2"
 repo="${GITHUB_REPOSITORY:-activeloopai/hivemind}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-want=$(gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" -q '[.jobs[] | select(.name | startswith("e2e"))] | length')
+want=0
+for _ in $(seq 1 120); do
+    want=$(gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" -q '[.jobs[] | select(.name | startswith("e2e"))] | length')
+    [ "$want" -gt 0 ] && break
+    sleep 15
+done
+[ "$want" -gt 0 ] || { echo "no e2e jobs appeared for run $run"; exit 1; }
 echo "waiting for $want public keys"
 for _ in $(seq 1 120); do
     gh api "repos/$repo/actions/runs/$run/artifacts?per_page=100" -q '.artifacts[] | select(.name | startswith("e2e-pubkey-")) | "\(.id) \(.name)"' > "$work/list"
     [ "$(wc -l < "$work/list")" -ge "$want" ] && break
     sleep 15
 done
+[ "$(wc -l < "$work/list")" -ge "$want" ] || { echo "timed out waiting for $want public keys"; exit 1; }
 git clone -q --depth 1 "https://github.com/$repo.git" "$work/repo"
 cd "$work/repo"
 git checkout -q --orphan e2e-handoff

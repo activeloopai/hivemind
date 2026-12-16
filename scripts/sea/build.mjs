@@ -103,8 +103,11 @@ function packHashes() {
   for (const kind of ["graph", "embed"]) {
     const name = `hivemind-native-${kind}-${target}.tar.gz`;
     const file = join(packsDir, name);
-    if (statSync(file, { throwIfNoEntry: false })) {
-      packs[kind] = { name, sha256: createHash("sha256").update(readFileSync(file)).digest("hex") };
+    try {
+      const data = readFileSync(file);
+      packs[kind] = { name, sha256: createHash("sha256").update(data).digest("hex") };
+    } catch (err) {
+      if (err?.code !== "ENOENT") throw err;
     }
   }
   return packs;
@@ -164,7 +167,9 @@ function archive() {
     const zip = join(outDir, `hivemind-${target}.zip`);
     rmSync(zip, { force: true });
     if (process.platform === "win32") {
-      run("powershell", ["-NoProfile", "-Command", `Compress-Archive -LiteralPath '${exe}' -DestinationPath '${zip}'`]);
+      run("powershell", ["-NoProfile", "-NonInteractive", "-Command", "Compress-Archive -LiteralPath $env:SEA_EXE -DestinationPath $env:SEA_ZIP"], {
+        env: { ...process.env, SEA_EXE: exe, SEA_ZIP: zip },
+      });
     } else {
       run("zip", ["-j", "-9", zip, exe]);
     }

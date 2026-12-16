@@ -429,6 +429,9 @@ async function runInstallAll(args: string[]): Promise<void> {
     // Build inline (fast, no LLM) so the wiki worker has a snapshot + the
     // page estimate is real. Heavy graph deps stay lazy.
     buildGraph: async (root) => {
+      if (isStandaloneBinary()) {
+        try { ensureGraphDeps(); } catch { /* best-effort — never block onboarding */ }
+      }
       const { runBuildCommand } = await import("../commands/graph.js");
       await runBuildCommand(["--cwd", root, "--trigger", "manual"]);
     },
@@ -566,8 +569,8 @@ async function main(): Promise<void> {
     // the automatic rebuild works — not just this CLI run (which resolves
     // tree-sitter from its own package). Idempotent + best-effort; decoupled
     // from the ~600 MB embeddings download.
-    if (args[1] === "init") {
-      try { ensureGraphDeps(); } catch { /* best-effort — never block graph init */ }
+    if (args[1] === "init" || isStandaloneBinary()) {
+      try { ensureGraphDeps(); } catch { /* best-effort — never block graph command */ }
     }
     let runGraphCommand: (a: string[]) => Promise<void> | void;
     try {

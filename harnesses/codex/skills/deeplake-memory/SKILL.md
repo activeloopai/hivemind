@@ -33,17 +33,17 @@ Do NOT jump straight to reading raw JSONL files. Always start with index.md and 
 
 ## Organization Management
 
-Each argument is separate — do NOT quote subcommands together. The auth command is at `$PLUGIN_ROOT/bundle/commands/auth-login.js` (or check the session context for the resolved path):
-- `node "<path>/auth-login.js" login` — SSO login
-- `node "<path>/auth-login.js" whoami` — show current user/org
-- `node "<path>/auth-login.js" org list` — list organizations
-- `node "<path>/auth-login.js" org switch <name-or-id>` — switch organization
-- `node "<path>/auth-login.js" workspaces` — list workspaces
-- `node "<path>/auth-login.js" workspace <id>` — switch workspace
-- `node "<path>/auth-login.js" invite <email> <ADMIN|WRITE|READ>` — invite member (ALWAYS ask user which role first)
-- `node "<path>/auth-login.js" members` — list members
-- `node "<path>/auth-login.js" remove <user-id>` — remove member
-- `node "<path>/auth-login.js" --help` — show all commands
+Each argument is separate — do NOT quote subcommands together. Run these with `hivemind` (or `sh "$PLUGIN_ROOT/bin/run-hook.sh" "$PLUGIN_ROOT/bundle/commands/auth-login.js"`):
+- `hivemind login` — SSO login
+- `hivemind whoami` — show current user/org
+- `hivemind org list` — list organizations
+- `hivemind org switch <name-or-id>` — switch organization
+- `hivemind workspaces` — list workspaces
+- `hivemind workspace <id>` — switch workspace
+- `hivemind invite <email> <ADMIN|WRITE|READ>` — invite member (ALWAYS ask user which role first)
+- `hivemind members` — list members
+- `hivemind remove <user-id>` — remove member
+- `hivemind --help` — show all commands
 
 ## Skill Management (skillify)
 
@@ -95,7 +95,7 @@ Do NOT spawn subagents to read deeplake memory. If a file returns empty after 2 
 ## Getting Started
 
 After installing the plugin:
-1. Authenticate with `node "<AUTH_CMD>" login`
+1. Authenticate with `hivemind login`
 2. Start using memory — ask questions, Codex automatically captures and searches
 
 ## Configuration

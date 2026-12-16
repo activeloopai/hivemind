@@ -189,6 +189,7 @@ const defaultSpawn = (cmd: string, args: string[]): void => {
   execFileSync(needsShell ? shellFile(bin) : bin, args, {
     stdio: "inherit",
     shell: needsShell,
+    windowsHide: true,
   });
 };
 
