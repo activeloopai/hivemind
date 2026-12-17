@@ -24,6 +24,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { loadConfig } from "../config.js";
 import { DeeplakeApi } from "../deeplake-api.js";
 import { getVersion } from "../cli/version.js";
@@ -40,7 +41,6 @@ import {
   buildDocsIndex,
   dirOf,
   firstDocLine,
-  changedFilesFromGit,
   expandToCandidateFiles,
   type DocRow,
   type DocMeta,
@@ -63,7 +63,7 @@ import { repoDir } from "../graph/snapshot.js";
 import { execFileSync } from "node:child_process";
 import { hostname, userInfo } from "node:os";
 import type { GitRunner } from "../docs/candidates.js";
-import { defaultGit } from "../docs/candidates.js";
+import { changedFilesForGraph, defaultGit } from "../docs/candidates.js";
 import { currentScope } from "../docs/branch-scope.js";
 import { deriveProjectKey } from "../utils/repo-identity.js";
 import { makeDocEmbedder } from "../docs/embed.js";
@@ -635,7 +635,8 @@ export async function runDocsCommand(args: string[]): Promise<void> {
   }
 
   if (sub === "refresh") {
-    const cwd = flagValue(args, "--cwd") ?? process.cwd();
+    // Match graph build's absolute worktree key, including for relative --cwd.
+    const cwd = resolve(flagValue(args, "--cwd") ?? process.cwd());
     const dryRun = args.includes("--dry-run");
     const snap = loadCurrentSnapshot(cwd);
     if (!snap) {
@@ -649,7 +650,7 @@ export async function runDocsCommand(args: string[]): Promise<void> {
     // git signal → full scan, logged (never a silent narrowing).
     // --full: ignore the git window (which only covers the LAST commit) and
     // hash-verify every doc — the catch-up mode after a long idle period.
-    const changed = args.includes("--full") ? null : changedFilesFromGit(cwd);
+    const changed = args.includes("--full") ? null : changedFilesForGraph(cwd);
     let docs: DocRow[] = [];
     try {
       if (changed !== null) {
